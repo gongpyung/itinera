@@ -1,0 +1,405 @@
+import { randomBytes } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { dateRange, daysInRange, monthDay, safeHeroUrl } from "../format";
+import { newId } from "../ids";
+import { applyOps, coerceTrip } from "../ops";
+import { SEED_TRIPS } from "../seed";
+import type { Op, ThemeId, Trip, TripData } from "../types";
+import { getSupabaseAdmin } from "./client";
+
+export class ConflictError extends Error {
+  constructor(message = "다른 기기에서 먼저 일정이 수정되었습니다. 새로고침 후 다시 시도해 주세요.") {
+    super(message);
+  }
+}
+
+export class NotFoundError extends Error {}
+
+export type CreateTripInput = {
+  title: string;
+  destination: string;
+  startDate: string;
+  endDate: string;
+  hotelName: string;
+  theme: ThemeId;
+  heroImage: string;
+};
+
+type TripRow = {
+  id: string;
+  title: string;
+  destination: string;
+  theme: ThemeId;
+  data: TripData;
+  visited: string[];
+  version: number;
+  created_at: string;
+  updated_at: string;
+};
+
+type RevisionSnapshot = TripData & {
+  theme?: ThemeId;
+  title?: string;
+  destination?: string;
+};
+
+function rowToTrip(row: TripRow): Trip {
+  return {
+    id: row.id,
+    title: row.title,
+    destination: row.destination,
+    theme: row.theme,
+    eyebrow: row.data.eyebrow,
+    startDate: row.data.startDate,
+    endDate: row.data.endDate,
+    heroImage: row.data.heroImage,
+    hotel: row.data.hotel,
+    days: row.data.days,
+    visited: Array.isArray(row.visited) ? row.visited : [],
+    version: row.version,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function tripToData(trip: Trip): TripData {
+  return {
+    eyebrow: trip.eyebrow,
+    startDate: trip.startDate,
+    endDate: trip.endDate,
+    heroImage: trip.heroImage,
+    hotel: trip.hotel,
+    days: trip.days,
+  };
+}
+
+function tripToSnapshot(trip: Trip): RevisionSnapshot {
+  return {
+    ...tripToData(trip),
+    theme: trip.theme,
+    title: trip.title,
+    destination: trip.destination,
+  };
+}
+
+function tripToRow(trip: Trip): TripRow {
+  return {
+    id: trip.id,
+    title: trip.title,
+    destination: trip.destination,
+    theme: trip.theme,
+    data: tripToData(trip),
+    visited: trip.visited,
+    version: trip.version,
+    created_at: trip.createdAt,
+    updated_at: trip.updatedAt,
+  };
+}
+
+export function createTripsRepo(db: SupabaseClient) {
+  return {
+    async ensureSeeded(): Promise<void> {
+      const { data, error } = await db.from("trips").select("id").limit(1);
+      if (error) throw error;
+      if (data && data.length > 0) return;
+      const { error: insertError } = await db.from("trips").insert(SEED_TRIPS.map(tripToRow));
+      if (insertError) throw insertError;
+    },
+
+    async listTrips(): Promise<Trip[]> {
+      await this.ensureSeeded();
+      const { data, error } = await db.from("trips").select("*").order("created_at", { ascending: true });
+      if (error) throw error;
+      return (data as TripRow[]).map(rowToTrip);
+    },
+
+    async getTrip(id: string): Promise<Trip | null> {
+      const { data, error } = await db.from("trips").select("*").eq("id", id).maybeSingle();
+      if (error) throw error;
+      return data ? rowToTrip(data as TripRow) : null;
+    },
+
+    async createTrip(input: CreateTripInput): Promise<Trip> {
+      const now = new Date().toISOString();
+      const startDate = input.startDate;
+      const endDate = input.endDate < startDate ? startDate : input.endDate;
+      const dates = daysInRange(startDate, endDate);
+      const list = dates.length > 0 ? dates : [startDate];
+      const hotelLabel = input.hotelName.trim() || "숙소";
+
+      const trip: Trip = {
+        id: newId("trip"),
+        title: input.title.trim() || "새 여행",
+        destination: input.destination.trim(),
+        eyebrow: dateRange(startDate, endDate),
+        startDate,
+        endDate,
+        heroImage: safeHeroUrl(input.heroImage),
+        theme: input.theme,
+        hotel: { name: hotelLabel, displayName: hotelLabel, query: hotelLabel },
+        days: list.map((date, idx) => ({
+          id: newId("day"),
+          date,
+          title: idx === 0 ? "도착" : idx === list.length - 1 ? "귀국" : `${monthDay(date)} 일정`,
+          summary: "",
+          travelMode: "walking",
+          stops: [],
+        })),
+        visited: [],
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const { error } = await db.from("trips").insert(tripToRow(trip));
+      if (error) throw error;
+      return trip;
+    },
+
+    async importTrips(rawTrips: unknown[]): Promise<Trip[]> {
+      const existing = await this.listTrips();
+      const used = new Set(existing.map((t) => t.id));
+      const added: Trip[] = [];
+      for (const raw of rawTrips) {
+        const coerced = coerceTrip(raw);
+        if (!coerced) continue;
+        const id = used.has(coerced.id) ? newId("trip") : coerced.id;
+        used.add(id);
+        added.push({ ...coerced, id, version: 1, updatedAt: new Date().toISOString() });
+      }
+      if (added.length === 0) return [];
+      const { error } = await db.from("trips").insert(added.map(tripToRow));
+      if (error) throw error;
+      return added;
+    },
+
+    async updateTripMeta(
+      id: string,
+      expectedVersion: number,
+      patch: Partial<Pick<Trip, "title" | "destination" | "startDate" | "endDate" | "heroImage" | "theme">> & {
+        hotelName?: string;
+      },
+    ): Promise<Trip> {
+      const current = await this.getTrip(id);
+      if (!current) throw new NotFoundError("여행을 찾을 수 없습니다.");
+      if (current.version !== expectedVersion) throw new ConflictError();
+
+      const nextHotelName = patch.hotelName?.trim();
+      const nextStart = patch.startDate ?? current.startDate;
+      const nextEnd = patch.endDate ?? current.endDate;
+      const datesChanged = nextStart !== current.startDate || nextEnd !== current.endDate;
+
+      const updated: Trip = {
+        ...current,
+        title: patch.title?.trim() || current.title,
+        destination: patch.destination !== undefined ? patch.destination.trim() : current.destination,
+        startDate: nextStart,
+        endDate: nextEnd,
+        eyebrow: datesChanged && nextStart && nextEnd ? dateRange(nextStart, nextEnd) : current.eyebrow,
+        heroImage: patch.heroImage !== undefined ? safeHeroUrl(patch.heroImage) : current.heroImage,
+        theme: patch.theme ?? current.theme,
+        hotel: nextHotelName
+          ? { ...current.hotel, name: nextHotelName, displayName: nextHotelName, query: nextHotelName }
+          : current.hotel,
+        version: current.version + 1,
+        updatedAt: new Date().toISOString(),
+      };
+
+      const { error: revErr } = await db.from("trip_revisions").insert({
+        trip_id: id,
+        version: current.version,
+        label: "여행 정보 수정",
+        snapshot: tripToSnapshot(current),
+      });
+      if (revErr) throw revErr;
+
+      const { data, error } = await db
+        .from("trips")
+        .update({
+          title: updated.title,
+          destination: updated.destination,
+          theme: updated.theme,
+          data: tripToData(updated),
+          version: updated.version,
+          updated_at: updated.updatedAt,
+        })
+        .eq("id", id)
+        .eq("version", expectedVersion)
+        .select("*")
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) throw new ConflictError();
+      return rowToTrip(data as TripRow);
+    },
+
+    async deleteTrip(id: string): Promise<void> {
+      const all = await this.listTrips();
+      if (all.length <= 1) throw new ConflictError("마지막 남은 여행은 삭제할 수 없습니다.");
+      const { error } = await db.from("trips").delete().eq("id", id);
+      if (error) throw error;
+    },
+
+    async applyTripOps(
+      id: string,
+      expectedVersion: number,
+      ops: Op[],
+      label = "일정 변경",
+    ): Promise<{ trip: Trip; applied: number; warnings: string[] }> {
+      const current = await this.getTrip(id);
+      if (!current) throw new NotFoundError("여행을 찾을 수 없습니다.");
+      if (current.version !== expectedVersion) throw new ConflictError();
+
+      const result = applyOps(current, ops);
+      if (result.applied === 0) {
+        return { trip: current, applied: 0, warnings: result.warnings };
+      }
+
+      const nextTrip: Trip = { ...result.trip, version: current.version + 1 };
+      const { error: revErr } = await db.from("trip_revisions").insert({
+        trip_id: id,
+        version: current.version,
+        label,
+        snapshot: tripToSnapshot(current),
+      });
+      if (revErr) throw revErr;
+
+      const { data: recent } = await db
+        .from("trip_revisions")
+        .select("id")
+        .eq("trip_id", id)
+        .order("id", { ascending: false })
+        .limit(20);
+      if (recent && recent.length === 20) {
+        const oldestKeptId = (recent[recent.length - 1] as { id: number }).id;
+        await db.from("trip_revisions").delete().eq("trip_id", id).lt("id", oldestKeptId);
+      }
+
+      const { data, error } = await db
+        .from("trips")
+        .update({
+          title: nextTrip.title,
+          destination: nextTrip.destination,
+          theme: nextTrip.theme,
+          data: tripToData(nextTrip),
+          version: nextTrip.version,
+          updated_at: nextTrip.updatedAt,
+        })
+        .eq("id", id)
+        .eq("version", expectedVersion)
+        .select("*")
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) throw new ConflictError();
+      return { trip: rowToTrip(data as TripRow), applied: result.applied, warnings: result.warnings };
+    },
+
+    async undoTrip(id: string): Promise<{ trip: Trip; label: string }> {
+      const current = await this.getTrip(id);
+      if (!current) throw new NotFoundError("여행을 찾을 수 없습니다.");
+
+      const { data: rev, error: revErr } = await db
+        .from("trip_revisions")
+        .select("*")
+        .eq("trip_id", id)
+        .order("id", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (revErr) throw revErr;
+      if (!rev) throw new NotFoundError("되돌릴 변경 이력이 없습니다.");
+
+      const snap = rev.snapshot as RevisionSnapshot;
+      const nextVersion = current.version + 1;
+      const now = new Date().toISOString();
+
+      const { data, error } = await db
+        .from("trips")
+        .update({
+          title: snap.title ?? current.title,
+          destination: snap.destination ?? current.destination,
+          theme: snap.theme ?? current.theme,
+          data: {
+            eyebrow: snap.eyebrow,
+            startDate: snap.startDate,
+            endDate: snap.endDate,
+            heroImage: snap.heroImage,
+            hotel: snap.hotel,
+            days: snap.days,
+          },
+          version: nextVersion,
+          updated_at: now,
+        })
+        .eq("id", id)
+        .eq("version", current.version)
+        .select("*")
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) throw new ConflictError();
+      await db.from("trip_revisions").delete().eq("id", rev.id);
+      return { trip: rowToTrip(data as TripRow), label: rev.label as string };
+    },
+
+    async updateVisited(id: string, visited: string[]): Promise<Trip> {
+      const clean = [...new Set(visited.filter((v) => typeof v === "string" && v.length < 120))].slice(0, 500);
+      const { data, error } = await db
+        .from("trips")
+        .update({ visited: clean, updated_at: new Date().toISOString() })
+        .eq("id", id)
+        .select("*")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new NotFoundError("여행을 찾을 수 없습니다.");
+      return rowToTrip(data as TripRow);
+    },
+
+    async createShareLink(tripId: string): Promise<{ token: string; tripId: string; createdAt: string }> {
+      const token = randomBytes(24).toString("base64url");
+      const createdAt = new Date().toISOString();
+      const { error } = await db.from("share_links").insert({
+        token,
+        trip_id: tripId,
+        expires_at: null,
+        revoked_at: null,
+        created_at: createdAt,
+      });
+      if (error) throw error;
+      return { token, tripId, createdAt };
+    },
+
+    async listShareLinks(tripId: string): Promise<Array<{ token: string; createdAt: string; revokedAt: string | null }>> {
+      const { data, error } = await db
+        .from("share_links")
+        .select("token, created_at, revoked_at")
+        .eq("trip_id", tripId)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return (data ?? []).map((r: any) => ({
+        token: r.token,
+        createdAt: r.created_at,
+        revokedAt: r.revoked_at,
+      }));
+    },
+
+    async revokeShareLink(tripId: string, token: string): Promise<void> {
+      const { error } = await db
+        .from("share_links")
+        .update({ revoked_at: new Date().toISOString() })
+        .eq("token", token)
+        .eq("trip_id", tripId);
+      if (error) throw error;
+    },
+
+    async getTripByShareToken(token: string): Promise<Trip | null> {
+      const { data, error } = await db.from("share_links").select("*").eq("token", token).maybeSingle();
+      if (error) throw error;
+      if (!data || data.revoked_at) return null;
+      if (data.expires_at && new Date(data.expires_at).getTime() <= Date.now()) return null;
+      return this.getTrip(data.trip_id as string);
+    },
+  };
+}
+
+export function defaultTripsRepo() {
+  return createTripsRepo(getSupabaseAdmin());
+}

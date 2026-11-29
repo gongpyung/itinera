@@ -1,0 +1,257 @@
+import { describe, expect, it } from "vitest";
+import { ConflictError, createTripsRepo } from "@/lib/db/trips";
+import type { Trip } from "@/lib/types";
+
+function makeInMemorySupabase() {
+  const tables = {
+    trips: new Map<string, any>(),
+    trip_revisions: [] as any[],
+    chat_messages: [] as any[],
+    share_links: new Map<string, any>(),
+  };
+  let revSeq = 1;
+
+  return {
+    tables,
+    from(name: keyof typeof tables) {
+      if (name === "trips") {
+        return {
+          select: () => ({
+            order: async () => ({ data: [...tables.trips.values()], error: null }),
+            eq: (_col: string, val: string) => ({
+              maybeSingle: async () => ({ data: tables.trips.get(val) ?? null, error: null }),
+            }),
+            limit: async (n: number) => ({ data: [...tables.trips.values()].slice(0, n), error: null }),
+          }),
+          insert: async (rows: any | any[]) => {
+            const list = Array.isArray(rows) ? rows : [rows];
+            for (const r of list) tables.trips.set(r.id, { ...r });
+            return { error: null };
+          },
+          update: (patch: any) => ({
+            eq: (_c1: string, id: string) => ({
+              eq: (_c2: string, ver: number) => ({
+                select: () => ({
+                  maybeSingle: async () => {
+                    const row = tables.trips.get(id);
+                    if (!row || row.version !== ver) return { data: null, error: null };
+                    const next = { ...row, ...patch };
+                    tables.trips.set(id, next);
+                    return { data: next, error: null };
+                  },
+                }),
+              }),
+              select: () => ({
+                maybeSingle: async () => {
+                  const row = tables.trips.get(id);
+                  if (!row) return { data: null, error: null };
+                  const next = { ...row, ...patch };
+                  tables.trips.set(id, next);
+                  return { data: next, error: null };
+                },
+              }),
+            }),
+          }),
+          delete: () => ({
+            eq: async (_c: string, id: string) => {
+              tables.trips.delete(id);
+              return { error: null };
+            },
+          }),
+        };
+      }
+      if (name === "trip_revisions") {
+        return {
+          insert: async (row: any) => {
+            tables.trip_revisions.push({ id: revSeq++, ...row });
+            return { error: null };
+          },
+          select: () => ({
+            eq: (_c: string, tripId: string) => ({
+              order: () => ({
+                limit: (n: number) => {
+                  const rows = tables.trip_revisions
+                    .filter((r) => r.trip_id === tripId)
+                    .sort((a, b) => b.id - a.id)
+                    .slice(0, n);
+                  return {
+                    then: (resolve: (value: { data: any[]; error: null }) => void) => {
+                      resolve({ data: rows, error: null });
+                    },
+                    maybeSingle: async () => ({
+                      data: rows[0] ?? null,
+                      error: null,
+                    }),
+                  };
+                },
+              }),
+            }),
+          }),
+          delete: () => ({
+            eq: (col: string, val: string | number) => ({
+              then: (resolve: (value: { error: null }) => void) => {
+                if (col === "id") {
+                  const idx = tables.trip_revisions.findIndex((r) => r.id === val);
+                  if (idx >= 0) tables.trip_revisions.splice(idx, 1);
+                } else if (col === "trip_id") {
+                  tables.trip_revisions = tables.trip_revisions.filter((r) => r.trip_id !== val);
+                }
+                resolve({ error: null });
+              },
+              lt: async (_ltCol: string, minId: number) => {
+                if (col === "trip_id") {
+                  tables.trip_revisions = tables.trip_revisions.filter(
+                    (r) => !(r.trip_id === val && r.id < minId),
+                  );
+                }
+                return { error: null };
+              },
+            }),
+          }),
+        };
+      }
+      if (name === "share_links") {
+        return {
+          insert: async (row: any) => {
+            tables.share_links.set(row.token, { ...row });
+            return { error: null };
+          },
+          select: () => ({
+            eq: (_c: string, val: string) => ({
+              maybeSingle: async () => ({ data: tables.share_links.get(val) ?? null, error: null }),
+              order: async () => ({
+                data: [...tables.share_links.values()].filter((l) => l.trip_id === val),
+                error: null,
+              }),
+            }),
+          }),
+          update: (patch: any) => ({
+            eq: (_c1: string, token: string) => ({
+              eq: async (_c2: string, tripId: string) => {
+                const row = tables.share_links.get(token);
+                if (row && row.trip_id === tripId) tables.share_links.set(token, { ...row, ...patch });
+                return { error: null };
+              },
+            }),
+          }),
+        };
+      }
+      throw new Error(`Unexpected table ${String(name)}`);
+    },
+  } as any;
+}
+
+describe("trips repository", () => {
+  it("seeds initial trips once, applies ops with optimistic locking, and undoes", async () => {
+    const db = makeInMemorySupabase();
+    const repo = createTripsRepo(db);
+    await repo.ensureSeeded();
+    const list1 = await repo.listTrips();
+    expect(list1.map((t: Trip) => t.id)).toEqual(["trip-sapporo", "trip-sydney"]);
+
+    await repo.ensureSeeded();
+    expect((await repo.listTrips()).length).toBe(2);
+
+    const sapporo = list1[0];
+    const updated = await repo.applyTripOps(
+      sapporo.id,
+      sapporo.version,
+      [{ op: "set_theme", theme: "sakura" }],
+      "테마 변경",
+    );
+    expect(updated.trip.theme).toBe("sakura");
+    expect(updated.trip.version).toBe(2);
+
+    await expect(
+      repo.applyTripOps(sapporo.id, 1, [{ op: "set_theme", theme: "ocean" }], "충돌 테스트"),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    const undone = await repo.undoTrip(sapporo.id);
+    expect(undone.trip.theme).toBe("airbnb");
+    expect(undone.trip.version).toBe(3);
+  });
+
+  it("supports multi-revision undo restoring title, destination, and theme across applyTripOps and updateTripMeta", async () => {
+    const db = makeInMemorySupabase();
+    const repo = createTripsRepo(db);
+    await repo.ensureSeeded();
+
+    const initial = (await repo.getTrip("trip-sapporo"))!;
+    const origTitle = initial.title;
+    const origDestination = initial.destination;
+    const origTheme = initial.theme;
+
+    const step1 = await repo.applyTripOps(
+      initial.id,
+      initial.version,
+      [{ op: "set_trip", patch: { title: "삿포로 수정 1", destination: "오타루" } }],
+      "제목 변경",
+    );
+    expect(step1.trip.title).toBe("삿포로 수정 1");
+    expect(step1.trip.destination).toBe("오타루");
+
+    const step2 = await repo.updateTripMeta(step1.trip.id, step1.trip.version, {
+      title: "삿포로 메타 2",
+      destination: "비에이",
+      theme: "ocean",
+    });
+    expect(step2.title).toBe("삿포로 메타 2");
+    expect(step2.destination).toBe("비에이");
+    expect(step2.theme).toBe("ocean");
+
+    const undo1 = await repo.undoTrip(initial.id);
+    expect(undo1.trip.title).toBe("삿포로 수정 1");
+    expect(undo1.trip.destination).toBe("오타루");
+    expect(undo1.trip.theme).toBe(origTheme);
+
+    const undo2 = await repo.undoTrip(initial.id);
+    expect(undo2.trip.title).toBe(origTitle);
+    expect(undo2.trip.destination).toBe(origDestination);
+    expect(undo2.trip.theme).toBe(origTheme);
+  });
+
+  it("scopes 20-revision trim to the target trip without deleting other trips' revisions", async () => {
+    const db = makeInMemorySupabase();
+    const repo = createTripsRepo(db);
+    await repo.ensureSeeded();
+
+    const sydney = (await repo.getTrip("trip-sydney"))!;
+    await repo.applyTripOps(
+      sydney.id,
+      sydney.version,
+      [{ op: "set_theme", theme: "harbour" }],
+      "시드니 테마",
+    );
+
+    let sapporo = (await repo.getTrip("trip-sapporo"))!;
+    const themes = ["sakura", "ocean", "forest", "sunset"] as const;
+    for (let i = 0; i < 23; i++) {
+      const res = await repo.applyTripOps(
+        sapporo.id,
+        sapporo.version,
+        [{ op: "set_theme", theme: themes[i % themes.length] }],
+        `변경 ${i + 1}`,
+      );
+      sapporo = res.trip;
+    }
+
+    const sapporoRevs = db.tables.trip_revisions.filter((r: any) => r.trip_id === "trip-sapporo");
+    const sydneyRevs = db.tables.trip_revisions.filter((r: any) => r.trip_id === "trip-sydney");
+    expect(sapporoRevs.length).toBe(20);
+    expect(sydneyRevs.length).toBe(1);
+
+    const undoneSydney = await repo.undoTrip("trip-sydney");
+    expect(undoneSydney.trip.theme).toBe("airbnb");
+  });
+
+  it("creates, resolves, and revokes share links", async () => {
+    const db = makeInMemorySupabase();
+    const repo = createTripsRepo(db);
+    await repo.ensureSeeded();
+    const link = await repo.createShareLink("trip-sydney");
+    const shared = await repo.getTripByShareToken(link.token);
+    expect(shared?.id).toBe("trip-sydney");
+    await repo.revokeShareLink("trip-sydney", link.token);
+    expect(await repo.getTripByShareToken(link.token)).toBeNull();
+  });
+});
