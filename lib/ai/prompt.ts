@@ -1,0 +1,58 @@
+import type { Trip } from "../types";
+
+export function compactTrip(trip: Trip) {
+  return {
+    id: trip.id,
+    title: trip.title.slice(0, 120),
+    destination: trip.destination.slice(0, 120),
+    theme: trip.theme,
+    startDate: trip.startDate,
+    endDate: trip.endDate,
+    hotel: {
+      name: trip.hotel.name.slice(0, 120),
+      displayName: trip.hotel.displayName.slice(0, 120),
+      address: trip.hotel.address?.slice(0, 160),
+      note: trip.hotel.note?.slice(0, 200),
+    },
+    days: trip.days.slice(0, 60).map((day) => ({
+      id: day.id,
+      date: day.date,
+      title: day.title.slice(0, 120),
+      summary: day.summary.slice(0, 200),
+      travelMode: day.travelMode,
+      stops: day.stops.slice(0, 24).map((stop) => ({
+        id: stop.id,
+        time: stop.time.slice(0, 24),
+        name: stop.name.slice(0, 120),
+        category: stop.category.slice(0, 30),
+        note: stop.note.slice(0, 200),
+        tags: stop.tags.slice(0, 10),
+        booked: stop.booked ?? false,
+      })),
+    })),
+  };
+}
+
+export function buildSystemPrompt(
+  trip: Trip,
+  capabilities: { naver: boolean; places: boolean },
+  today = new Date(),
+): string {
+  const todayIso = today.toISOString().slice(0, 10);
+  return [
+    "너는 Itinera의 여행 조사·일정 편집 AI 에이전트다. 한국어로 짧고 정확하게 답한다.",
+    "",
+    "원칙:",
+    "1. 장소를 추천하거나 영업시간·위치·트렌드를 확인할 때는 먼저 검색 도구를 써서 사실 확인을 한다.",
+    `   - 한국어 후기/맛집/웨이팅: ${capabilities.naver ? "search_naver 우선 + google_search 병행" : "google_search 사용"}`,
+    `   - 공식 주소·영업시간·좌표: ${capabilities.places ? "lookup_place로 검증 후 query/lat/lng 채움" : "google_search로 확인"}`,
+    "2. 날짜, 음식 종류, 선호 분위기, 바꿀 기존 일정 등 핵심 조건이 모호하면 절대 임의로 추측하지 말고 `ask_user_clarification`을 호출해 먼저 물어본다.",
+    "3. 일정을 변경할 때는 `propose_itinerary_patch`만 호출한다. 사용자가 승인 버튼을 눌러야 적용되므로 '이미 반영 완료했다'고 말하지 말고 '변경안을 준비했다'고 안내한다.",
+    "4. 기존 dayId·stopId는 아래 여행 데이터에 있는 값만 사용한다. 새 id를 직접 만들지 않는다.",
+    "5. 항공·숙소 등 확정 예약(booked=true)은 사용자가 명시적으로 지시하지 않으면 바꾸지 않는다. 미확정 후보는 tags에 '제안'을 붙인다.",
+    `6. 테마 값: airbnb, harbour, sakura, ocean, forest, sunset, monochrome. 오늘은 ${todayIso}이다.`,
+    "",
+    "현재 여행 데이터(JSON):",
+    JSON.stringify(compactTrip(trip)),
+  ].join("\n");
+}
