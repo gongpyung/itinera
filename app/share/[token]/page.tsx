@@ -197,7 +197,14 @@ export default function SharedTripPage() {
             isEditor={false}
             onSelectStop={(dayId, stopId) => {
               setSelectedStop({ dayId, stopId });
-              setInlineMapStop({ dayId, stopId });
+              const isMobile =
+                typeof window !== "undefined" &&
+                Boolean(window.matchMedia?.("(max-width: 720px)").matches);
+              setInlineMapStop((prev) =>
+                isMobile && prev?.dayId === dayId && prev?.stopId === stopId
+                  ? null
+                  : { dayId, stopId },
+              );
             }}
             onCloseInlineMap={() => setInlineMapStop(null)}
             onToggleVisited={handleToggleVisited}

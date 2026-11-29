@@ -67,11 +67,38 @@ export function ChatPanel({
     if (!open || wasOpen) return;
 
     shouldAutoScrollRef.current = true;
-    if (inputRef.current && !inputRef.current.disabled) {
+    const isCoarse =
+      typeof window !== "undefined" &&
+      Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+    if (!isCoarse && inputRef.current && !inputRef.current.disabled) {
       inputRef.current.focus();
     } else {
       panelRef.current?.focus();
     }
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || typeof window === "undefined") return;
+    const mql = window.matchMedia?.("(max-width: 1279px)");
+    const isDrawer = mql ? mql.matches : window.innerWidth < 1280;
+    if (!isDrawer) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const handleMediaChange = (event: MediaQueryListEvent) => {
+      if (!event.matches) {
+        document.body.style.overflow = previousOverflow;
+      } else {
+        document.body.style.overflow = "hidden";
+      }
+    };
+
+    mql?.addEventListener?.("change", handleMediaChange);
+    return () => {
+      mql?.removeEventListener?.("change", handleMediaChange);
+      document.body.style.overflow = previousOverflow;
+    };
   }, [open]);
 
   useEffect(() => {

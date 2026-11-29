@@ -270,7 +270,14 @@ export default function HomePage() {
 
   function handleSelectStop(dayId: string, stopId: string) {
     setSelectedStop({ dayId, stopId });
-    setInlineMapStop({ dayId, stopId });
+    const isMobile =
+      typeof window !== "undefined" &&
+      Boolean(window.matchMedia?.("(max-width: 720px)").matches);
+    setInlineMapStop((prev) =>
+      isMobile && prev?.dayId === dayId && prev?.stopId === stopId
+        ? null
+        : { dayId, stopId },
+    );
   }
 
   async function handleUnlock(passcode: string) {

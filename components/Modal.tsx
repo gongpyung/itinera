@@ -34,10 +34,15 @@ export function Modal({
 
     const panel = panelRef.current;
     if (panel) {
-      const target = panel.querySelector<HTMLElement>(
-        "[data-autofocus], input:not([type='hidden']), textarea, select, button:not(.modal-close)",
-      );
-      (target ?? panel).focus();
+      const isCoarse = Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+      if (isCoarse) {
+        panel.focus();
+      } else {
+        const target = panel.querySelector<HTMLElement>(
+          "[data-autofocus], input:not([type='hidden']), textarea, select, button:not(.modal-close)",
+        );
+        (target ?? panel).focus();
+      }
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {

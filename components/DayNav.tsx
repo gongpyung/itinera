@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { LABELS } from "@/lib/labels";
 import type { Day } from "@/lib/types";
 
@@ -18,8 +19,23 @@ export function DayNav({
   isEditor = false,
   onAddDay,
 }: DayNavProps) {
+  const navRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!window.matchMedia?.("(max-width: 720px)").matches) return;
+    const activeBtn = navRef.current?.querySelector<HTMLElement>(".day-nav__button.is-active");
+    if (!activeBtn) return;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    activeBtn.scrollIntoView?.({
+      block: "nearest",
+      inline: "center",
+      behavior: reduced ? "auto" : "smooth",
+    });
+  }, [activeDay]);
+
   return (
-    <aside className="day-nav" aria-label="일자 선택">
+    <aside ref={navRef} className="day-nav" aria-label="일자 선택">
       <button
         type="button"
         className={`day-nav__button${activeDay === "all" ? " is-active" : ""}`}
