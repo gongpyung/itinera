@@ -1,155 +1,105 @@
 # itinera
 
-재사용 가능한 여행 일정 정적 웹페이지. 도시·일정·테마를 두 파일만 갈아끼우면 새 여행에 그대로 투입할 수 있다. 외부 의존성 0, GitHub Pages 호환.
+Airbnb-inspired 화이트 캔버스 UI와 Pickle 스타일 AI 에이전트를 결합한 멀티 트립 여행 플래너 (v2).
 
-## 기능
+## 주요 스택 및 디자인
 
-- 일자별 일정 필터 (사이드 nav)
-- 장소별 Google Maps embed
-- 모바일 일정 하단 인라인 지도
-- 숙소 기준 길찾기, 일자별 경로(walking/driving) 링크 자동 생성
-- Airbnb-inspired 기본 디자인 시스템 + 6종 레거시 테마 프리셋
+- **Framework / Runtime:** Next.js 15 (`App Router`), React 19, TypeScript (`strict`)
+- **Database:** Supabase Postgres (`@supabase/supabase-js`, 서버 전용 Service Role 키 사용)
+- **AI Agent:** `@google/genai` (`gemini-4-hydrogen` 기본, SSE 스트리밍)
+- **Testing:** Vitest (`vitest run`)
+- **UI & 스타일:** 외부 CSS 프레임워크·컴포넌트 라이브러리 없이 순수 모듈 CSS(`app/globals.css`, `app/styles/*.css`)로 구현. 기본 `airbnb` 화이트 캔버스 테마와 6종 레거시 테마(`harbour`, `sakura`, `ocean`, `forest`, `sunset`, `monochrome`) 지원.
+  - UI/CSS/레이아웃 변경 시 [`DESIGN.md`](./DESIGN.md) 및 [`AGENTS.md`](./AGENTS.md)를 먼저 확인합니다.
 
-## 빠른 시작
+### 핵심 기능
 
-빌드 도구 없음. 그냥 정적 서버로 띄우면 끝.
+- **멀티 트립 워크스페이스:** 상단 유틸리티 바에서 여행 전환, 새 여행 생성·편집·복제·삭제, JSON 내보내기/불러오기, 최대 20단계 되돌리기(`trip_revisions`) 지원
+- **일정 탐색 & 지도:** 일자별/카테고리별 필터, 장소별 Google Maps embed, 숙소 기준 길찾기 및 일자별 동선(`walking` · `transit` · `driving`) 링크, 모바일 인라인 지도, `@media print` 인쇄 최적화
+
+## 인증(Mode 1) 및 공유 흐름
+
+1. **기본 읽기 전용 (`/`):** 별도 로그인 없이 모든 일정을 열람하고 일자·카테고리 필터와 지도를 사용할 수 있습니다. 읽기 전용 상태의 방문 체크는 브라우저 `localStorage`(`itinera.visited.local.<tripId>`)에 저장됩니다.
+2. **편집 잠금 해제 (`🔒 편집 모드`):** 상단 `🔒 편집 모드`를 클릭해 `APP_PASSCODE`를 입력(`POST /api/auth/unlock`)하면 `SESSION_SECRET`으로 서명된 HMAC-SHA256 `HttpOnly` 쿠키(`itinera_session`, 유효기간 30일, IP당 15분 내 5회 실패 시 속도 제한)가 발급됩니다.
+   - 잠금 해제(`🔓 편집 중`) 상태에서만 여행 생성/수정/삭제, DB 동기화 방문 체크, JSON 불러오기, 되돌리기, 공유 링크 관리, AI 채팅이 활성화됩니다. 다시 클릭하면 읽기 전용으로 잠깁니다(`POST /api/auth/lock`).
+3. **읽기 전용 공유 링크 (`/share/[token]`):** 편집자가 여행별로 토큰 링크를 발급·해지할 수 있습니다(`share_links`). 공유 URL은 단일 여행 일정만 읽기 전용으로 표시하며 편집·전환·AI 채팅 UI를 노출하지 않습니다(방문 체크는 각 브라우저 `localStorage`에만 저장).
+
+## Pickle 스타일 AI 에이전트
+
+데스크톱(`≥1280px`)에서는 우측 `400px` 고정 패널로, 태블릿·모바일(`<1280px`)에서는 슬라이드오버 드로어와 플로팅 버튼으로 열립니다(`POST /api/chat`, 편집 모드 전용).
+
+- **기본 모델:** `GEMINI_MODEL` (기본값 `gemini-4-hydrogen`)
+- **실시간 리서치 & 활동 피드:** 실행·완료·건너뜀 상태를 표시하는 타임라인과 함께 아래 소스를 조합해 조사합니다.
+  - **Google Search Grounding** (`googleSearch`)
+  - **Naver Search Open API** (`search_naver`: 블로그·카페·웹 문서, `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET`)
+  - **Google Places API (New)** (`lookup_place`: 공식 주소·영업시간·평점·좌표·지도 링크, `GOOGLE_PLACES_API_KEY`)
+- **HITL(Human-in-the-Loop) 편집:**
+  - 조건이 모호할 때 2~4개의 빠른 선택 칩과 직접 입력란으로 먼저 확인(`ask_user_clarification`)
+  - 조사 후 서버 검증·정규화(`lib/ops.ts`)를 거친 패치 카드(`+ 추가`, `~ 수정`, `- 삭제`, `↕ 이동`) 생성(`propose_itinerary_patch`)
+  - 1클릭 `[일정에 적용하기]` (버전 낙관적 잠금 검사 + 변경 행 하이라이트) / `[건너뛰기]` 및 즉시 `[되돌리기]` 지원
+
+## 로컬 실행 설정
+
+### 1. 패키지 설치
 
 ```bash
-# 로컬 미리보기 (Python)
-python3 -m http.server 8000
-
-# 또는 Node
-npx --yes serve .
+npm install
 ```
 
-브라우저에서 http://localhost:8000 열기. (Google Maps iframe 때문에 `file://` 직접 열기보다 정적 서버 권장)
+### 2. Supabase 스키마 적용
 
-## 새 여행 시작하기
+Supabase SQL Editor에서 [`supabase/migrations/001_init.sql`](./supabase/migrations/001_init.sql)을 실행해 테이블(`trips`, `trip_revisions`, `chat_messages`, `share_links`)과 RLS를 생성합니다. 서버 API 라우트가 `SUPABASE_SERVICE_ROLE_KEY`로 접근합니다.
 
-여행마다 두 곳만 갈아끼우면 끝.
+### 3. 환경 변수 (`.env.local`)
 
-### 1. `config/trip.config.js`
+[`.env.example`](./.env.example)을 복사해 `.env.local`을 만들고 값을 채웁니다.
 
-도시 메타데이터 — 제목/eyebrow/요약 chips/hero 이미지/테마.
-
-```js
-window.TRIP_CONFIG = {
-  htmlLang: "ko",
-  documentTitle: "도쿄 여행",
-  eyebrow: "9월 12일 - 9월 18일",
-  title: "도쿄 여행",
-  hotelLabelPrefix: "숙소",
-  summaryChips: ["7일", "30+장소", "Google Maps"],
-  itineraryAriaLabel: "도쿄 여행 일정",
-  // ... (나머지 라벨은 그대로 둬도 됨)
-  heroImage: "https://images.unsplash.com/photo-...",
-  theme: "airbnb",
-};
+```bash
+cp .env.example .env.local
 ```
 
-### 2. `data/itinerary.js`
+```dotenv
+# Supabase (required)
+SUPABASE_URL=
+SUPABASE_SERVICE_ROLE_KEY=
 
-`hotel` 객체와 `days` 배열 갈아엎기. 형식은 그대로, 내용만 교체.
+# Mode 1 edit lock & session signing (required)
+APP_PASSCODE=
+SESSION_SECRET=
 
-```js
-const hotel = {
-  name: "Park Hyatt Tokyo",
-  displayName: "파크 하얏트 도쿄",
-  query: "Park Hyatt Tokyo 3-7-1-2 Nishi Shinjuku",
-  lat: 35.6856,
-  lng: 139.6911,
-};
+# Google Gemini 4 Hydrogen (required for AI chat)
+GEMINI_API_KEY=
+GEMINI_MODEL=gemini-4-hydrogen
 
-const days = [
-  {
-    id: "day-1",
-    number: 1,
-    date: "9/12",
-    title: "도착 + 시부야",
-    summary: "...",
-    travelMode: "walking",
-    stops: [
-      {
-        time: "15:00",
-        name: "나리타 공항",
-        category: "공항",
-        query: "Narita International Airport",
-        lat: 35.7720,
-        lng: 140.3929,
-        note: "...",
-        tags: ["택시 60분"],
-      },
-      // ...
-    ],
-  },
-  // ...
-];
+# Naver Developers Search Open API (recommended for Korean research)
+NAVER_CLIENT_ID=
+NAVER_CLIENT_SECRET=
 
-window.TRIP_DATA = { hotel, days };
+# Google Places API New (recommended for verified hours/ratings/coordinates)
+GOOGLE_PLACES_API_KEY=
 ```
 
-`stop` 객체의 옵션 필드:
-- `booked: true` — 빨간 "예약" 태그 스타일
-- `free: true` — 녹색 "무료" 태그 스타일
-- 일반은 갈색 톤
+- `NAVER_*` 또는 `GOOGLE_PLACES_API_KEY`가 비어 있어도 해당 단계만 건너뛰고 Google Search Grounding으로 동작합니다.
 
-## 디자인 시스템
+### 4. 개발 서버 실행 및 시드 데이터
 
-기본 UI는 Airbnb-inspired 디자인 계약을 따른다. future UI/DOM/CSS/visual-copy 작업은 먼저 [`DESIGN.md`](./DESIGN.md)를 읽고, 새 토큰·컴포넌트·상태를 추가하기 전에 그 파일을 업데이트해야 한다. 이 프로젝트는 Airbnb 로고, 워드마크, 전용 폰트, 브랜드 카피를 복제하지 않는다.
-
-## 테마 프리셋
-
-`tripConfig.theme` 한 줄로 전체 색감 전환. 기본값은 `airbnb`이며, 이전 여행 재사용을 위해 6종 레거시 프리셋도 유지한다.
-
-| preset | 분위기 | 어울리는 도시·코스 |
-|--------|--------|-------------------|
-| `airbnb` | 흰 캔버스 / Rausch 포인트 / Ink 텍스트 | 기본값, 도시·커플·그룹 여행 |
-| `harbour` | 청록 / 코랄 / 앰버 (sydney 기본) | 항구, 해안 도시 |
-| `sakura` | 부드러운 핑크 / 크림 | 봄, 벚꽃, 커플 |
-| `ocean` | 시안 / 블루 | 해변, 섬, 워터프론트 |
-| `forest` | 진초록 / 올리브 | 자연, 하이킹, 산림 |
-| `sunset` | 오렌지 / 딥레드 | 사막, 노을, 남미 |
-| `monochrome` | 그레이 / 블랙 | 도심, 모던, 비즈니스 트립 |
-
-토큰은 `styles.css`의 `[data-theme="..."]` 블록에 정의. 새 프리셋 추가하려면 먼저 `DESIGN.md`에 색상/상태를 기록하고, 그 다음 CSS에 블록을 추가한 뒤 `tripConfig.theme`에서 이름으로 선택.
-
-## 프로젝트 구조
-
-```
-itinera/
-├── index.html          shell, 모든 동적 텍스트는 JS가 주입
-├── DESIGN.md           Airbnb-inspired UI 계약
-├── AGENTS.md           future UI 작업용 agent guardrails
-├── styles.css          공통 토큰 + shell/header
-├── styles-*.css        controls/itinerary/map/responsive/print
-├── app.helpers.js      escape/maps/visited utility
-├── app.render.js       DOM markup rendering
-├── app.js              앱 상태 + 이벤트 orchestration
-├── config/
-│   └── trip.config.js  여행마다 갈아끼우는 메타데이터
-├── data/
-│   └── itinerary.js    hotel + days
-├── manifest.json       PWA 메타 (앱 이름/색상/아이콘)
-├── sw.js               service worker — 정적 자산 오프라인 캐시
-├── icon.svg            PWA / 브라우저 탭 아이콘
-├── .nojekyll           GitHub Pages용
-├── .gitignore
-└── README.md
+```bash
+npm run dev
 ```
 
-## PWA / 오프라인
+`http://localhost:3000`에 처음 접속하면 `trips` 테이블이 비어 있을 때 내장 시드 여행 2건(`삿포로 겨울 여행 ❄️`, `콩부부 시드니 여행`)이 자동으로 삽입됩니다.
 
-- `manifest.json` + `sw.js`로 PWA로 동작. 모바일 브라우저 메뉴에서 "홈 화면에 추가" 가능.
-- 처음 로드 후 `sw.js`가 정적 자산(HTML/CSS/JS/config/data/아이콘)을 캐시해서 오프라인에서도 페이지가 뜬다. Google Maps iframe은 cross-origin이라 캐시 안 되지만, 일정/체크리스트는 비행기 모드에서도 보임.
-- **새 여행 시작 시:** `manifest.json`의 `name`/`short_name`/`theme_color`도 갈아끼울 것. theme_color는 `tripConfig.theme`이 가리키는 프리셋의 accent 색에 맞춰주는 게 자연스럽다. 기본 `airbnb` 테마는 `#ff385c`를 쓴다.
-- 새 정적 자산을 추가하면 `sw.js`의 `CORE_ASSETS` 배열과 `CACHE_VERSION` 둘 다 손대야 한다. version을 올리지 않으면 옛 캐시가 계속 살아남는다.
+## 명령어
 
-스크립트 로딩 순서: `config/trip.config.js` → `data/itinerary.js` → `app.helpers.js` → `app.render.js` → `app.js`. 설정과 일정은 각각 `window.TRIP_CONFIG` / `window.TRIP_DATA`에 노출되고, 앱 유틸/렌더러는 `window.ItineraHelpers` / `window.ItineraRender`를 제공한다.
+| 명령어 | 설명 |
+| --- | --- |
+| `npm run dev` | Next.js 개발 서버 실행 |
+| `npm test` | Vitest 단위·라우트 테스트 실행 (`vitest run`) |
+| `npm run typecheck` | TypeScript 타입 검사 (`tsc --noEmit`) |
+| `npm run build` | 프로덕션 빌드 (`next build`) |
+| `npm start` | 빌드된 프로덕션 서버 실행 (`next start`) |
 
-## GitHub Pages 배포
+## Vercel 배포 참고사항
 
-`.nojekyll` 이미 들어 있어서 그대로 푸시하면 됨. Settings → Pages에서 브랜치 선택만 하면 끝.
-
-## 출처
-
-본래 시드니 여행을 위해 만든 정적 페이지를 다음 여행에도 재사용할 수 있도록 일반화한 결과물. 초기 데이터는 시드니 6일 일정 그대로 들어 있어 즉시 데모 가능.
+- **Runtime & Node 버전:** Next.js 15 App Router 표준 프리셋으로 배포하며 Node.js 22 LTS 환경을 권장합니다. `/api/chat`은 SSE 스트리밍을 위해 `runtime = "nodejs"`, `maxDuration = 60`을 사용합니다(Vercel 플랜별 최대 함수 실행 시간 한도를 확인하세요).
+- **환경 변수:** `.env.example`의 모든 키를 Vercel Project Settings → Environment Variables에 등록하세요. 모든 비밀키는 서버 전용이며 `NEXT_PUBLIC_` 접두사를 사용하지 않습니다.
+- **데이터베이스:** 배포 전 프로덕션 Supabase 프로젝트에 `supabase/migrations/001_init.sql`을 적용하면 첫 요청 시 기본 시드 일정이 자동 생성됩니다.
