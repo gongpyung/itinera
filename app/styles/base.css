@@ -1,0 +1,263 @@
+:root,
+[data-theme="airbnb"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-soft: #f7f7f7;
+  --surface-muted: #f2f2f2;
+  --ink: #222222;
+  --muted: #717171;
+  --line: #dddddd;
+  --line-strong: #b0b0b0;
+  --accent: #ff385c;
+  --accent-dark: #e00b41;
+  --accent-soft: #fff0f3;
+  --info: #006c9f;
+  --success: #008a05;
+  --success-soft: #eef8ef;
+  --warning: #b35c00;
+  --warning-soft: #fff5ea;
+  --on-accent: #ffffff;
+  --tag-bg: var(--warning-soft);
+  --tag-fg: var(--warning);
+  --tag-booked-bg: var(--accent-soft);
+  --tag-booked-fg: var(--accent-dark);
+  --tag-free-bg: var(--success-soft);
+  --tag-free-fg: var(--success);
+  --category-bg: var(--surface-soft);
+  --category-fg: var(--ink);
+  --route-fg: var(--info);
+  --shadow-subtle: 0 1px 2px rgba(34, 34, 34, 0.08);
+  --shadow-elevated:
+    0 2px 4px rgba(34, 34, 34, 0.08),
+    0 8px 24px rgba(34, 34, 34, 0.12),
+    0 24px 60px rgba(34, 34, 34, 0.1);
+  --radius-control: 999px;
+  --radius-card: 8px;
+  --radius-panel: 18px;
+  --radius-media: 20px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 40px;
+  --space-8: 48px;
+  --space-9: 64px;
+  --hero-image: none;
+}
+
+[data-theme="harbour"] {
+  --accent: #007c75;
+  --accent-dark: #005f5a;
+  --accent-soft: #eef7f4;
+  --route-fg: #2f5f98;
+}
+
+[data-theme="sakura"] {
+  --accent: #e8435a;
+  --accent-dark: #c33147;
+  --accent-soft: #ffefee;
+}
+
+[data-theme="ocean"] {
+  --accent: #0891b2;
+  --accent-dark: #0e7490;
+  --accent-soft: #ecfeff;
+}
+
+[data-theme="forest"] {
+  --accent: #16a34a;
+  --accent-dark: #15803d;
+  --accent-soft: #ecfdf5;
+}
+
+[data-theme="sunset"] {
+  --accent: #ea580c;
+  --accent-dark: #c2410c;
+  --accent-soft: #fff7ed;
+}
+
+[data-theme="monochrome"] {
+  --accent: #4b5563;
+  --accent-dark: #374151;
+  --accent-soft: #f3f4f6;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  background: var(--bg);
+  color: var(--ink);
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  line-height: 1.5;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.app-shell {
+  min-height: 100vh;
+}
+
+.trip-header {
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.trip-header__content {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(340px, 0.72fr);
+  gap: var(--space-6);
+  width: min(1440px, 100%);
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-6) var(--space-7);
+}
+
+.trip-overview {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.eyebrow {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  max-width: 12ch;
+  margin-bottom: var(--space-3);
+  color: var(--ink);
+  font-size: 3rem;
+  line-height: 1.02;
+  letter-spacing: 0;
+}
+
+.hotel {
+  margin: 0 0 var(--space-5);
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.trip-search {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  max-width: 100%;
+  min-height: 56px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  box-shadow: var(--shadow-subtle);
+}
+
+.trip-search__mark {
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  margin-right: var(--space-2);
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.trip-search__mark::before {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--on-accent);
+  border-radius: 50%;
+  content: "";
+}
+
+.trip-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.trip-summary__chip {
+  display: inline-flex;
+  align-items: center;
+}
+
+.trip-summary__chip + .trip-summary__chip::before {
+  width: 4px;
+  height: 4px;
+  margin-right: var(--space-2);
+  border-radius: 50%;
+  background: var(--line-strong);
+  content: "";
+}
+
+.hero-photo {
+  min-height: 320px;
+  overflow: hidden;
+  border-radius: var(--radius-media);
+  background: var(--surface-soft);
+  box-shadow: var(--shadow-subtle);
+}
+
+.hero-media {
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  background: var(--hero-image) center 45% / cover no-repeat;
+}
+
+.planner {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) minmax(340px, 420px);
+  gap: var(--space-5);
+  width: min(1440px, 100%);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-6) var(--space-8);
+}
