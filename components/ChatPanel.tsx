@@ -55,15 +55,18 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const wasOpenRef = useRef(open);
+  const shouldAutoScrollRef = useRef(true);
 
   useEffect(() => {
     const wasOpen = wasOpenRef.current;
     wasOpenRef.current = open;
     if (!open || wasOpen) return;
 
+    shouldAutoScrollRef.current = true;
     if (inputRef.current && !inputRef.current.disabled) {
       inputRef.current.focus();
     } else {
@@ -79,9 +82,15 @@ export function ChatPanel({
   }, [input, open]);
 
   useEffect(() => {
-    if (!open) return;
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    if (!open || !shouldAutoScrollRef.current) return;
+    endRef.current?.scrollIntoView({ behavior: streaming ? "auto" : "smooth", block: "end" });
   }, [open, messages, streaming]);
+
+  function handleMessagesScroll() {
+    const el = messagesRef.current;
+    if (!el) return;
+    shouldAutoScrollRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+  }
 
   function handleClose() {
     const active = document.activeElement;
@@ -91,11 +100,16 @@ export function ChatPanel({
     onClose();
   }
 
+  async function sendAndFollow(text: string) {
+    shouldAutoScrollRef.current = true;
+    await onSend(text);
+  }
+
   async function submitText(raw: string) {
     const trimmed = raw.trim();
     if (!trimmed || streaming) return;
     setInput("");
-    await onSend(trimmed);
+    await sendAndFollow(trimmed);
   }
 
   function handleSubmit(event: FormEvent) {
@@ -161,7 +175,11 @@ export function ChatPanel({
           </div>
         </div>
 
-        <div className="chat-panel__messages">
+        <div
+          ref={messagesRef}
+          className="chat-panel__messages"
+          onScroll={handleMessagesScroll}
+        >
           {loading && messages.length === 0 ? (
             <p className="empty-state">대화 내역을 불러오는 중...</p>
           ) : messages.length === 0 ? (
@@ -177,7 +195,7 @@ export function ChatPanel({
                     type="button"
                     className="chat-suggestion"
                     disabled={streaming}
-                    onClick={() => void onSend(suggestion)}
+                    onClick={() => void sendAndFollow(suggestion)}
                   >
                     {suggestion}
                   </button>
@@ -238,7 +256,7 @@ export function ChatPanel({
                     <ClarificationCard
                       clarification={message.clarification}
                       disabled={streaming}
-                      onSelectOption={(answer) => void onSend(answer)}
+                      onSelectOption={(answer) => void sendAndFollow(answer)}
                     />
                   ) : null}
 

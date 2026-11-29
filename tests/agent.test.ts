@@ -447,6 +447,322 @@ describe("Gemini 4 Hydrogen agent loop", () => {
     expect(stepEvents).toContainEqual(["google_search", "done"]);
     expect(events.some((e) => e.event === "sources")).toBe(true);
   });
+
+  it("runs a tool-free final synthesis turn when propose_itinerary_patch is called without text", async () => {
+    const events: Array<{ event: string; data: any }> = [];
+    const capturedRequests: any[] = [];
+    const generateContentStream = vi.fn(async (req: any) => {
+      capturedRequests.push(JSON.parse(JSON.stringify(req)));
+      if (capturedRequests.length === 1) {
+        return fakeStream([
+          {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      functionCall: {
+                        id: "fc-prop-1",
+                        name: "propose_itinerary_patch",
+                        args: {
+                          summary: "1일차 저녁 다루마 본점 추가",
+                          ops: [
+                            {
+                              op: "add_stop",
+                              dayId: "sp-d1",
+                              stop: {
+                                time: "19:00",
+                                name: "다루마 본점",
+                                category: "식당",
+                                query: "다루마 본점 삿포로",
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ]);
+      }
+      return fakeStream([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [{ text: "### 추천 일정\n숙소 근처 다루마 본점을 1일차 저녁으로 준비했습니다." }],
+              },
+            },
+          ],
+        },
+      ]);
+    });
+
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      turns: [{ role: "user", content: "저녁 맛집 일정에 넣어줘" }],
+      emit: (event, data) => events.push({ event, data }),
+      client: { models: { generateContentStream } },
+    });
+
+    expect(generateContentStream).toHaveBeenCalledTimes(2);
+    expect(capturedRequests[1].config.tools).toBeUndefined();
+    expect(capturedRequests[1].config.toolConfig).toBeUndefined();
+    const lastTurn = capturedRequests[1].contents[capturedRequests[1].contents.length - 1];
+    expect(lastTurn.role).toBe("user");
+    expect(lastTurn.parts[0].functionResponse).toMatchObject({
+      id: "fc-prop-1",
+      name: "propose_itinerary_patch",
+      response: { ok: true, opsCount: 1 },
+    });
+    expect(result.proposal?.ops).toHaveLength(1);
+    expect(result.content).toContain("다루마 본점");
+    expect(events.filter((e) => e.event === "delta").length).toBeGreaterThan(0);
+  });
+
+  it("recovers from internal research timeout via synthesis turn and warning instead of throwing", async () => {
+    process.env.NAVER_CLIENT_ID = "naver-id";
+    process.env.NAVER_CLIENT_SECRET = "naver-secret";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            items: [{ title: "후기", description: "내용", link: "https://blog.naver.com/a/1" }],
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+
+    const capturedRequests: any[] = [];
+    const generateContentStream = vi.fn(async (req: any) => {
+      capturedRequests.push(req);
+      if (capturedRequests.length === 1) {
+        return fakeStream([
+          {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      functionCall: {
+                        id: "fc-nv-1",
+                        name: "search_naver",
+                        args: { query: "삿포로 맛집" },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ]);
+      }
+      if (capturedRequests.length === 2) {
+        throw new DOMException("Research step timed out", "AbortError");
+      }
+      return fakeStream([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [{ text: "수집된 후기를 바탕으로 정리한 추천 결과입니다." }],
+              },
+            },
+          ],
+        },
+      ]);
+    });
+
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      turns: [{ role: "user", content: "맛집 찾아줘" }],
+      emit: () => {},
+      client: { models: { generateContentStream } },
+      timeoutMs: 15_000,
+      researchBudgetMs: 5_000,
+    });
+
+    expect(generateContentStream).toHaveBeenCalledTimes(3);
+    expect(capturedRequests[2].config.tools).toBeUndefined();
+    expect(result.content).toBe("수집된 후기를 바탕으로 정리한 추천 결과입니다.");
+    expect(result.warnings).toContain("조사 시간이 길어 현재까지 수집한 정보로 답변을 정리했습니다.");
+  });
+
+  it("runs a tool-free final synthesis turn when MAX_STEPS is exhausted without text", async () => {
+    process.env.NAVER_CLIENT_ID = "naver-id";
+    process.env.NAVER_CLIENT_SECRET = "naver-secret";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            items: [{ title: "후기", description: "내용", link: "https://blog.naver.com/b/1" }],
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+
+    let calls = 0;
+    const capturedRequests: any[] = [];
+    const generateContentStream = vi.fn(async (req: any) => {
+      calls += 1;
+      capturedRequests.push(req);
+      if (calls <= 5) {
+        return fakeStream([
+          {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      functionCall: {
+                        id: `fc-step-${calls}`,
+                        name: "search_naver",
+                        args: { query: `삿포로 맛집 ${calls}` },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ]);
+      }
+      return fakeStream([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [{ text: "5단계 조사를 요약한 최종 추천입니다." }],
+              },
+            },
+          ],
+        },
+      ]);
+    });
+
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      turns: [{ role: "user", content: "맛집 찾아줘" }],
+      emit: () => {},
+      client: { models: { generateContentStream } },
+    });
+
+    expect(generateContentStream).toHaveBeenCalledTimes(6);
+    expect(capturedRequests[5].config.tools).toBeUndefined();
+    expect(result.content).toBe("5단계 조사를 요약한 최종 추천입니다.");
+    expect(result.steps.filter((s) => s.tool === "search_naver")).toHaveLength(4);
+  });
+
+  it("runs tool calls in parallel, preserves call ids, caps lookups, and deduplicates places", async () => {
+    process.env.NAVER_CLIENT_ID = "naver-id";
+    process.env.NAVER_CLIENT_SECRET = "naver-secret";
+    process.env.GOOGLE_PLACES_API_KEY = "places-key";
+
+    let lookupIndex = 0;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("places.googleapis.com")) {
+        lookupIndex += 1;
+        // Return duplicate placeId for the first two lookups, unique for the rest.
+        const idNum = lookupIndex <= 2 ? 1 : lookupIndex;
+        return new Response(
+          JSON.stringify({
+            places: [
+              {
+                id: `plc-${idNum}`,
+                displayName: { text: `식당 ${idNum}` },
+                formattedAddress: `Sapporo ${idNum}`,
+                googleMapsUri: `https://maps.google.com/?cid=${idNum}`,
+                businessStatus: "OPERATIONAL",
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          items: [{ title: "블로그", description: "요약", link: "https://blog.naver.com/p/1" }],
+        }),
+        { status: 200 },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const capturedRequests: any[] = [];
+    const generateContentStream = vi.fn(async (req: any) => {
+      capturedRequests.push(JSON.parse(JSON.stringify(req)));
+      if (capturedRequests.length === 1) {
+        return fakeStream([
+          {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    { functionCall: { id: "nv-1", name: "search_naver", args: { query: "q1" } } },
+                    { functionCall: { id: "pl-1", name: "lookup_place", args: { query: "place 1" } } },
+                    { functionCall: { id: "pl-2", name: "lookup_place", args: { query: "place 1 dup" } } },
+                    { functionCall: { id: "pl-3", name: "lookup_place", args: { query: "place 3" } } },
+                    { functionCall: { id: "pl-4", name: "lookup_place", args: { query: "place 4" } } },
+                    { functionCall: { id: "pl-5", name: "lookup_place", args: { query: "place 5" } } },
+                    { functionCall: { id: "pl-6", name: "lookup_place", args: { query: "place 6 over cap" } } },
+                  ],
+                },
+              },
+            ],
+          },
+        ]);
+      }
+      return fakeStream([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [{ text: "병렬 검증을 마쳤습니다." }],
+              },
+            },
+          ],
+        },
+      ]);
+    });
+
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      turns: [{ role: "user", content: "여러 곳 검증해줘" }],
+      emit: () => {},
+      client: { models: { generateContentStream } },
+    });
+
+    const responseTurn = capturedRequests[1].contents[capturedRequests[1].contents.length - 1];
+    expect(responseTurn.parts).toHaveLength(7);
+    expect(responseTurn.parts.map((p: any) => p.functionResponse.id)).toEqual([
+      "nv-1",
+      "pl-1",
+      "pl-2",
+      "pl-3",
+      "pl-4",
+      "pl-5",
+      "pl-6",
+    ]);
+    expect(responseTurn.parts[6].functionResponse.response.ok).toBe(false);
+    // 1 Naver + 5 Places (6th was capped without network call).
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    // Duplicate plc-1 collapsed to 1, total 4 unique places.
+    expect(result.places).toHaveLength(4);
+    // Lookup place with res.place does not duplicate its Maps URI into sources.
+    expect(result.sources.every((s) => s.provider === "naver")).toBe(true);
+    expect(result.content).toBe("병렬 검증을 마쳤습니다.");
+  });
 });
 
 describe("POST /api/chat route guards and SSE streaming", () => {
@@ -598,5 +914,53 @@ describe("POST /api/chat route guards and SSE streaming", () => {
 
     expect(receivedSignal?.aborted).toBe(true);
     expect(mockChatRepo.appendMessage).not.toHaveBeenCalled();
+  });
+
+  it("includes clarification context and options in history passed to runAgentTurn", async () => {
+    mockIsEditorRequest.mockResolvedValue(true);
+    process.env.GEMINI_API_KEY = "test-key";
+    mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
+    mockChatRepo.listMessages.mockResolvedValueOnce([
+      {
+        id: "msg-u1",
+        role: "user",
+        content: "맛집 찾아줘",
+        createdAt: "2026-11-29T00:00:00.000Z",
+      },
+      {
+        id: "msg-a1",
+        role: "assistant",
+        content: "어떤 메뉴가 좋으신가요?",
+        clarification: {
+          question: "어떤 메뉴가 좋으신가요?",
+          context: "저녁 식사 기준으로 추천합니다.",
+          options: ["스프카레", "라멘"],
+          allowFreeText: true,
+        },
+        createdAt: "2026-11-29T00:00:01.000Z",
+      },
+    ]);
+    mockChatRepo.appendMessage.mockResolvedValue(undefined);
+    mockRunAgentTurn.mockResolvedValueOnce({
+      messageId: "msg-a2",
+      content: "스프카레 맛집을 찾았어요.",
+      steps: [],
+      sources: [],
+      places: [],
+      warnings: [],
+    });
+
+    const res = await POST(
+      makeChatReq(JSON.stringify({ tripId: "trip-sapporo", message: "스프카레" })),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+
+    expect(mockRunAgentTurn).toHaveBeenCalledTimes(1);
+    const turns = mockRunAgentTurn.mock.calls[0][0].turns;
+    expect(turns[1].role).toBe("assistant");
+    expect(turns[1].content).toContain("저녁 식사 기준으로 추천합니다.");
+    expect(turns[1].content).toContain("[선택지: 스프카레 / 라멘]");
+    expect(turns[2]).toEqual({ role: "user", content: "스프카레" });
   });
 });

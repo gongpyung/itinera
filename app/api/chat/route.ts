@@ -5,11 +5,27 @@ import { defaultChatRepo } from "@/lib/db/chat";
 import { defaultTripsRepo } from "@/lib/db/trips";
 import { newId } from "@/lib/ids";
 
+import type { ChatMessage } from "@/lib/types";
+
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_MESSAGE_CHARS = 4000;
+
+function formatHistoryTurn(m: ChatMessage): { role: "user" | "assistant"; content: string } {
+  if (m.role !== "assistant" || !m.clarification) {
+    return { role: m.role, content: m.content };
+  }
+  const parts = [m.content];
+  if (m.clarification.context && !m.content.includes(m.clarification.context)) {
+    parts.push(m.clarification.context);
+  }
+  if (m.clarification.options.length > 0) {
+    parts.push(`[선택지: ${m.clarification.options.join(" / ")}]`);
+  }
+  return { role: m.role, content: parts.filter(Boolean).join("\n") };
+}
 
 export async function POST(request: Request) {
   const denied = await requireEditor();
@@ -52,7 +68,7 @@ export async function POST(request: Request) {
   const chatRepo = defaultChatRepo();
   const history = (await chatRepo.listMessages(tripId)).slice(-12);
   const turns = [
-    ...history.map((m) => ({ role: m.role, content: m.content })),
+    ...history.map(formatHistoryTurn),
     { role: "user" as const, content: message },
   ];
 

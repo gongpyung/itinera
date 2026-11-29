@@ -437,6 +437,9 @@ export function useAgentChat({
             if (m.id !== assistantId || m.content) return m;
             if (m.clarification?.question) return { ...m, content: m.clarification.question };
             if (m.proposal?.summary) return { ...m, content: m.proposal.summary };
+            if (doneReceived && hasAssistantContent(m)) {
+              return { ...m, content: "조사를 마쳤습니다. 아래 내용을 확인해 주세요." };
+            }
             return m;
           }),
         }));
