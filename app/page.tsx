@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CategoryFilter, uniqueCategories } from "@/components/CategoryFilter";
+import { DayChips } from "@/components/CategoryFilter";
 import { ChatPanel } from "@/components/ChatPanel";
 import { DayNav } from "@/components/DayNav";
 import { ItineraryList } from "@/components/ItineraryList";
@@ -65,7 +65,6 @@ export default function HomePage() {
     updateTripMeta,
     duplicateTrip,
     deleteTrip,
-    importTrips,
     applyOps,
     undo,
     getVisited,
@@ -73,7 +72,6 @@ export default function HomePage() {
   } = useTrips();
 
   const [activeDay, setActiveDay] = useState("all");
-  const [activeCategories, setActiveCategories] = useState<Set<string>>(() => new Set());
   const [selectedStop, setSelectedStop] = useState<{ dayId: string; stopId: string } | null>(
     null,
   );
@@ -97,6 +95,7 @@ export default function HomePage() {
   const [hashReady, setHashReady] = useState(false);
 
   const hashInitializedRef = useRef(false);
+  const itineraryRef = useRef<HTMLElement>(null);
   const flashTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -164,20 +163,6 @@ export default function HomePage() {
     }
     return "all";
   }, [activeTrip, activeDay]);
-
-  const allCategories = useMemo(
-    () => (activeTrip ? uniqueCategories(activeTrip.days) : []),
-    [activeTrip],
-  );
-
-  const effectiveCategories = useMemo(() => {
-    const valid = new Set(allCategories);
-    const next = new Set<string>();
-    for (const cat of activeCategories) {
-      if (valid.has(cat)) next.add(cat);
-    }
-    return next;
-  }, [allCategories, activeCategories]);
 
   const resolvedDay = useMemo(
     () => activeTrip?.days.find((day) => day.id === selectedStop?.dayId) ?? null,
@@ -263,27 +248,24 @@ export default function HomePage() {
   function handleSelectTrip(tripId: string) {
     setActiveTripId(tripId);
     setActiveDay("all");
-    setActiveCategories(new Set());
     setSelectedStop(null);
     setInlineMapStop(null);
     setToast(null);
   }
 
-  function handleSelectDay(dayId: string) {
+  function handleSelectDay(dayId: string, scrollIntoView = false) {
     setActiveDay(dayId);
     if (dayId !== "all" && resolvedDay && resolvedDay.id !== dayId) {
       setSelectedStop(null);
     }
     setInlineMapStop(null);
-  }
-
-  function handleToggleCategory(category: string) {
-    setActiveCategories((prev) => {
-      const next = new Set(prev);
-      if (next.has(category)) next.delete(category);
-      else next.add(category);
-      return next;
-    });
+    if (scrollIntoView) {
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      itineraryRef.current?.scrollIntoView({
+        behavior: reduced ? "auto" : "smooth",
+        block: "start",
+      });
+    }
   }
 
   function handleSelectStop(dayId: string, stopId: string) {
@@ -341,7 +323,6 @@ export default function HomePage() {
   async function handleCreateTrip(values: TripFormValues) {
     const created = await createTrip(values);
     setActiveDay("all");
-    setActiveCategories(new Set());
     setSelectedStop(null);
     setInlineMapStop(null);
     showToast(`‘${created.title}’ 여행을 만들었습니다.`);
@@ -358,7 +339,6 @@ export default function HomePage() {
     try {
       const created = await duplicateTrip(activeTrip.id);
       setActiveDay("all");
-      setActiveCategories(new Set());
       setSelectedStop(null);
       setInlineMapStop(null);
       showToast(`‘${created.title}’ 여행으로 복제했습니다.`);
@@ -378,60 +358,11 @@ export default function HomePage() {
       onConfirm: async () => {
         await deleteTrip(targetTrip.id);
         setActiveDay("all");
-        setActiveCategories(new Set());
         setSelectedStop(null);
         setInlineMapStop(null);
         showToast(`‘${targetTrip.title}’ 여행을 삭제했습니다.`);
       },
     });
-  }
-
-  function handleExportTrips() {
-    const payload = JSON.stringify(
-      { exportedAt: new Date().toISOString(), trips },
-      null,
-      2,
-    );
-    const blob = new Blob([payload], { type: "application/json;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `itinera-trips-${toIso(new Date())}.json`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
-    showToast("여행 데이터를 JSON으로 내보냈습니다.");
-  }
-
-  async function handleImportTrips(file: File) {
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as unknown;
-      const rawList = Array.isArray(parsed)
-        ? parsed
-        : parsed && typeof parsed === "object" && Array.isArray((parsed as { trips?: unknown[] }).trips)
-          ? (parsed as { trips: unknown[] }).trips
-          : parsed && typeof parsed === "object"
-            ? [parsed]
-            : [];
-      if (rawList.length === 0) {
-        showToast("가져올 수 있는 여행 데이터가 없습니다.");
-        return;
-      }
-      const added = await importTrips(rawList);
-      setActiveDay("all");
-      setActiveCategories(new Set());
-      setSelectedStop(null);
-      setInlineMapStop(null);
-      showToast(`${added.length}개 여행을 불러왔습니다.`);
-    } catch (err) {
-      showToast(
-        err instanceof Error
-          ? err.message
-          : "JSON 파일을 읽지 못했습니다. 형식을 확인해 주세요.",
-      );
-    }
   }
 
   async function handleAddDay() {
@@ -685,8 +616,6 @@ export default function HomePage() {
           onDuplicateTrip={() => void handleDuplicateTrip()}
           onDeleteTrip={requestDeleteTrip}
           onShareTrip={() => setShareOpen(true)}
-          onExportTrips={handleExportTrips}
-          onImportTrips={(file) => void handleImportTrips(file)}
           onUndo={() => void handleUndo()}
           onUnlockClick={() => {
             setPendingUnlockAction(null);
@@ -707,47 +636,35 @@ export default function HomePage() {
             onAddDay={() => void handleAddDay()}
           />
 
-          <section className="itinerary" aria-label="세부 일정">
+          <section ref={itineraryRef} className="itinerary" aria-label="세부 일정">
             <div className="section-heading">
               <div>
                 <p className="eyebrow">{LABELS.itineraryEyebrow}</p>
                 <h2>{LABELS.itineraryHeading}</h2>
               </div>
-              <div className="section-heading__actions">
-                {effectiveActiveDay !== "all" || effectiveCategories.size > 0 ? (
+              {effectiveActiveDay !== "all" ? (
+                <div className="section-heading__actions">
                   <button
                     type="button"
                     className="compact-link"
-                    onClick={() => {
-                      setActiveDay("all");
-                      setActiveCategories(new Set());
-                    }}
+                    onClick={() => handleSelectDay("all")}
                   >
                     전체 보기
                   </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="compact-link"
-                  onClick={() => window.print()}
-                >
-                  인쇄
-                </button>
-              </div>
+                </div>
+              ) : null}
             </div>
 
-            <CategoryFilter
-              categories={allCategories}
-              activeCategories={effectiveCategories}
-              hidden={effectiveActiveDay !== "all"}
-              onToggleCategory={handleToggleCategory}
+            <DayChips
+              days={activeTrip.days}
+              activeDay={effectiveActiveDay}
+              onSelectDay={(dayId) => handleSelectDay(dayId, true)}
             />
 
             <ItineraryList
               days={activeTrip.days}
               hotel={activeTrip.hotel}
               activeDay={effectiveActiveDay}
-              activeCategories={effectiveCategories}
               selectedStop={
                 resolvedDay && resolvedStop
                   ? { dayId: resolvedDay.id, stopId: resolvedStop.id }

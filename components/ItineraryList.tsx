@@ -16,7 +16,7 @@ export type ItineraryListProps = {
   days: Day[];
   hotel: Hotel;
   activeDay: string;
-  activeCategories: Set<string> | string[];
+  activeCategories?: Set<string> | string[];
   selectedStop: { dayId: string; stopId: string } | null;
   inlineMapStop?: { dayId: string; stopId: string } | null;
   visited: Set<string> | string[];
@@ -35,7 +35,7 @@ export function ItineraryList({
   days,
   hotel,
   activeDay,
-  activeCategories,
+  activeCategories = [],
   selectedStop,
   inlineMapStop = null,
   visited,

@@ -1,10 +1,10 @@
-# Itinera Design System
+# Planit Design System
 
-This is the source of truth for Itinera UI work. The system is Airbnb-inspired, not an Airbnb clone: do not use Airbnb logos, wordmarks, proprietary font files, trademarked assets, or brand copy. Adapt the product principles to this Next.js 15, Supabase, and Gemini AI multi-trip travel planner.
+This is the source of truth for Planit UI work. The system is Airbnb-inspired, not an Airbnb clone: do not use Airbnb logos, wordmarks, proprietary font files, trademarked assets, or brand copy. Adapt the product principles to this Next.js 15, Supabase, and Gemini AI multi-trip travel planner.
 
 ## 1. Atmosphere & Identity
 
-Itinera should feel like a calm trip-planning workspace: bright, personal, tactile, and ready to use while traveling. The page opens on a white canvas with confident trip information and a real destination photo nearby. The photo should breathe as media, never carry primary text.
+Planit should feel like a calm trip-planning workspace: bright, personal, tactile, and ready to use while traveling. The page opens on a white canvas with confident trip information and a real destination photo nearby. The photo should breathe as media, never carry primary text.
 
 The product personality is "organized travel companion": lightweight enough for mobile use, dense enough for repeated itinerary scanning, and warm enough for a couple or small group trip. Avoid marketing-page drama, gradient backgrounds, decorative blobs, and oversized empty cards.
 
@@ -67,7 +67,7 @@ Summary pill: rounded border, small icon dot or CSS symbol, and short chips deri
 
 Day navigation: segmented vertical rail on desktop, horizontal sticky rail on mobile. Active state uses Rausch sparingly with a low-ink inactive state.
 
-Category chips: pill controls with Hairline borders, Blush selected fill, Rausch border/text, and `aria-pressed` states.
+Day jump chips: horizontal pill strip (`1일`, `2일`, ...) at the top of the itinerary section with Hairline borders, Blush selected fill, Rausch border/text, and `aria-pressed` states to jump directly to a day's schedule.
 
 Day card: repeated itinerary unit with 8px radius, Hairline border, white surface, compact header, and row dividers. Do not add heavy shadows to repeated day cards.
 
@@ -99,11 +99,11 @@ The approved elevated shadow is a three-layer stack based on Ink opacity. If ano
 - Update this file before adding a new token, component, state, breakpoint, or motion pattern.
 - Stack is Next.js 15 App Router, TypeScript, Supabase Postgres, and `@google/genai` with pure CSS (`app/globals.css`, `app/styles/*.css`). Do not add UI component libraries, Tailwind, CSS frameworks, or icon packages unless the user explicitly changes the architecture.
 - Keep trip data backward-compatible across imports and stored revisions (`coerceTrip` / `Trip` schema), keeping `airbnb` as the default theme and preserving the 6 legacy theme presets.
-- Preserve day filters, category filters, stop selection/deep links, visited state, Google Maps links/iframes, mobile inline maps, and print output.
+- Preserve day navigation/filters, stop selection/deep links, visited state, Google Maps links/iframes, mobile inline maps, and print output.
 
 ## 8. Multi-Trip, Auth & Pickle-Style AI Panel Extensions (v2)
 
-- **Top Utility Bar:** Single-row white bar (`#ffffff`, bottom `1px solid #dddddd` Hairline) above the hero header holding trip switcher pills, `+ 새 여행`, trip tools (`편집`, `복제`, `삭제`, `공유`, `내보내기`, `불러오기`), `🔒 편집 모드` / `🔓 편집 중`, and `AI 채팅` toggle. Never overlay utility buttons on top of the destination photo.
+- **Top Utility Bar:** Single-row white bar (`#ffffff`, bottom `1px solid #dddddd` Hairline) above the hero header holding trip switcher pills (`🇯🇵삿포로`, `🇦🇺시드니`), `+ 새 여행`, editor tools (`편집`, `복제`, `삭제`, `공유`, `되돌리기`), `🔒 편집 모드` / `🔓 편집 중`, and `AI 채팅` toggle. Never overlay utility buttons on top of the destination photo.
 - **Modals & Toast:** White `#ffffff` surface, `14px` radius, three-layer Ink shadow stack (`rgba(34, 34, 34, ...)`), `1px solid #dddddd` footer divider, `Escape` and backdrop dismiss.
 - **Right AI Agent Panel (`≥1280px` docked `400px` wide; `<1280px` slide-over drawer + `46px` FAB):**
   - **Live Activity Timeline & Query Chips:** Collapsible timeline inside a Soft Cloud (`#f7f7f7`) card showing active status shimmer (`질문 분석 → Google 웹 검색 → 네이버 검색 / Places 검증`), live Rausch (`#ff385c`) pulse dot, completion summary (`✓ 조사 N단계 완료 · 출처 M건`), count/result pills, and search keyword chips (`#ffffff`, `1px solid #dddddd`). All shimmer/dot/cursor/typing animations are disabled under `prefers-reduced-motion: reduce`.

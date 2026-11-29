@@ -1,4 +1,4 @@
-# itinera
+# Planit
 
 Airbnb-inspired 화이트 캔버스 UI와 Pickle 스타일 AI 에이전트를 결합한 멀티 트립 여행 플래너 (v2).
 
@@ -13,14 +13,14 @@ Airbnb-inspired 화이트 캔버스 UI와 Pickle 스타일 AI 에이전트를 �
 
 ### 핵심 기능
 
-- **멀티 트립 워크스페이스:** 상단 유틸리티 바에서 여행 전환, 새 여행 생성·편집·복제·삭제, JSON 내보내기/불러오기, 최대 20단계 되돌리기(`trip_revisions`) 지원
-- **일정 탐색 & 지도:** 일자별/카테고리별 필터, 장소별 Google Maps embed, 숙소 기준 길찾기 및 일자별 동선(`walking` · `transit` · `driving`) 링크, 모바일 인라인 지도, `@media print` 인쇄 최적화
+- **멀티 트립 워크스페이스:** 상단 유틸리티 바에서 여행 전환(`🇯🇵삿포로`, `🇦🇺시드니`), 새 여행 생성·편집·복제·삭제, 최대 20단계 되돌리기(`trip_revisions`) 지원
+- **일정 탐색 & 지도:** 일자별 바로가기(`1일`, `2일`, ...), 장소별 Google Maps embed, 숙소 기준 길찾기 및 일자별 동선(`walking` · `transit` · `driving`) 링크, 모바일 인라인 지도, `@media print` 인쇄 최적화
 
 ## 인증(Mode 1) 및 공유 흐름
 
-1. **기본 읽기 전용 (`/`):** 별도 로그인 없이 모든 일정을 열람하고 일자·카테고리 필터와 지도를 사용할 수 있습니다. 읽기 전용 상태의 방문 체크는 브라우저 `localStorage`(`itinera.visited.local.<tripId>`)에 저장됩니다.
+1. **기본 읽기 전용 (`/`):** 별도 로그인 없이 모든 일정을 열람하고 일자 선택과 지도를 사용할 수 있습니다. 읽기 전용 상태의 방문 체크는 브라우저 `localStorage`(`itinera.visited.local.<tripId>`)에 저장됩니다.
 2. **편집 잠금 해제 (`🔒 편집 모드`):** 상단 `🔒 편집 모드`를 클릭해 `APP_PASSCODE`를 입력(`POST /api/auth/unlock`)하면 `SESSION_SECRET`으로 서명된 HMAC-SHA256 `HttpOnly` 쿠키(`itinera_session`, 유효기간 30일, IP당 15분 내 5회 실패 시 속도 제한)가 발급됩니다.
-   - 잠금 해제(`🔓 편집 중`) 상태에서만 여행 생성/수정/삭제, DB 동기화 방문 체크, JSON 불러오기, 되돌리기, 공유 링크 관리, AI 채팅이 활성화됩니다. 다시 클릭하면 읽기 전용으로 잠깁니다(`POST /api/auth/lock`).
+   - 잠금 해제(`🔓 편집 중`) 상태에서만 여행 생성/수정/복제/삭제, DB 동기화 방문 체크, 되돌리기, 공유 링크 관리, AI 채팅이 활성화됩니다. 다시 클릭하면 읽기 전용으로 잠깁니다(`POST /api/auth/lock`).
 3. **읽기 전용 공유 링크 (`/share/[token]`):** 편집자가 여행별로 토큰 링크를 발급·해지할 수 있습니다(`share_links`). 공유 URL은 단일 여행 일정만 읽기 전용으로 표시하며 편집·전환·AI 채팅 UI를 노출하지 않습니다(방문 체크는 각 브라우저 `localStorage`에만 저장).
 
 ## Pickle 스타일 AI 에이전트

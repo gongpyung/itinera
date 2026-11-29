@@ -40,7 +40,7 @@ export function buildSystemPrompt(
 ): string {
   const todayIso = today.toISOString().slice(0, 10);
   return [
-    "너는 Itinera의 여행 조사·일정 편집 AI 에이전트다. 한국어로 짧고 정확하게 답한다.",
+    "너는 Planit의 여행 조사·일정 편집 AI 에이전트다. 한국어로 짧고 정확하게 답한다.",
     "",
     "원칙:",
     "1. 장소를 추천하거나 영업시간·위치·트렌드를 확인할 때는 먼저 검색 도구를 써서 사실 확인을 한다.",

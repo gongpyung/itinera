@@ -1,6 +1,5 @@
 "use client";
 
-import { useRef } from "react";
 import type { Trip } from "@/lib/types";
 import { Icon } from "./Icon";
 
@@ -17,13 +16,17 @@ export type TopUtilityBarProps = {
   onDuplicateTrip: () => void;
   onDeleteTrip: () => void;
   onShareTrip: () => void;
-  onExportTrips: () => void;
-  onImportTrips: (file: File) => void;
   onUndo: () => void;
   onUnlockClick: () => void;
   onLockClick: () => void;
   onToggleChat: () => void;
 };
+
+function tripTabLabel(trip: Trip): string {
+  if (trip.id === "trip-sapporo") return "🇯🇵삿포로";
+  if (trip.id === "trip-sydney") return "🇦🇺시드니";
+  return trip.title;
+}
 
 export function TopUtilityBar({
   trips,
@@ -38,14 +41,11 @@ export function TopUtilityBar({
   onDuplicateTrip,
   onDeleteTrip,
   onShareTrip,
-  onExportTrips,
-  onImportTrips,
   onUndo,
   onUnlockClick,
   onLockClick,
   onToggleChat,
 }: TopUtilityBarProps) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const deleteAllowed = canDelete ?? trips.length > 1;
 
   return (
@@ -63,7 +63,7 @@ export function TopUtilityBar({
                   aria-pressed={isActive}
                   onClick={() => onSelectTrip(trip.id)}
                 >
-                  {trip.title}
+                  {tripTabLabel(trip)}
                 </button>
               );
             })}
@@ -101,30 +101,6 @@ export function TopUtilityBar({
               <button type="button" className="tool-button" disabled={busy} onClick={onShareTrip}>
                 공유
               </button>
-              <button type="button" className="tool-button" disabled={busy} onClick={onExportTrips}>
-                내보내기
-              </button>
-              <button
-                type="button"
-                className="tool-button"
-                disabled={busy}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                불러오기
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="application/json,.json"
-                hidden
-                aria-hidden="true"
-                tabIndex={-1}
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (file) onImportTrips(file);
-                }}
-              />
               <button type="button" className="tool-button" disabled={busy} onClick={onUndo}>
                 되돌리기
               </button>

@@ -1,55 +1,32 @@
 "use client";
 
+import { LABELS } from "@/lib/labels";
 import type { Day } from "@/lib/types";
 
-export function uniqueCategories(days: Day[]): string[] {
-  const seen = new Set<string>();
-  const list: string[] = [];
-  for (const day of days) {
-    for (const stop of day.stops) {
-      if (stop.category && !seen.has(stop.category)) {
-        seen.add(stop.category);
-        list.push(stop.category);
-      }
-    }
-  }
-  return list;
-}
-
-export type CategoryFilterProps = {
-  categories: string[];
-  activeCategories: Set<string> | string[];
-  hidden?: boolean;
-  onToggleCategory: (category: string) => void;
+export type DayChipsProps = {
+  days: Day[];
+  activeDay: string;
+  onSelectDay: (dayId: string) => void;
 };
 
-export function CategoryFilter({
-  categories,
-  activeCategories,
-  hidden = false,
-  onToggleCategory,
-}: CategoryFilterProps) {
-  const activeSet =
-    activeCategories instanceof Set ? activeCategories : new Set(activeCategories);
+export function DayChips({ days, activeDay, onSelectDay }: DayChipsProps) {
+  if (days.length === 0) return null;
 
   return (
-    <div
-      className={`category-filter${hidden ? " is-hidden-by-day" : ""}`}
-      role="group"
-      aria-label="카테고리 필터"
-    >
-      {categories.map((category) => {
-        const isActive = activeSet.has(category);
+    <div className="category-filter" role="group" aria-label="일자 바로가기">
+      {days.map((day, index) => {
+        const isActive = activeDay === day.id;
         return (
           <button
-            key={category}
+            key={day.id}
             type="button"
             className={`category-filter__chip${isActive ? " is-active" : ""}`}
-            data-category={category}
+            data-day-chip={day.id}
             aria-pressed={isActive}
-            onClick={() => onToggleCategory(category)}
+            onClick={() => onSelectDay(isActive ? "all" : day.id)}
           >
-            {category}
+            {index + 1}
+            {LABELS.daySuffix}
           </button>
         );
       })}

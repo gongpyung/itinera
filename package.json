@@ -1,5 +1,5 @@
 {
-  "name": "itinera",
+  "name": "planit",
   "version": "2.0.0",
   "private": true,
   "description": "Airbnb-inspired multi-trip travel planner with Gemini 4 Hydrogen research and HITL editing.",

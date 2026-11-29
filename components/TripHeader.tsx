@@ -9,12 +9,20 @@ export type TripHeaderProps = {
   trip: Trip;
 };
 
+function tripHeroTitle(trip: Trip): string {
+  if (trip.id === "trip-sapporo" && trip.title === "삿포로 겨울 여행 ❄️") {
+    return "🇯🇵 삿포로 26.12.17 - 26.12.20";
+  }
+  return trip.title;
+}
+
 export function TripHeader({ trip }: TripHeaderProps) {
   useEffect(() => {
     document.documentElement.dataset.theme = trip.theme || "airbnb";
-    document.title = `${trip.title} — itinera`;
+    document.title = "Planit - 여행 계획을 해보자";
   }, [trip.theme, trip.title]);
 
+  const heroTitle = tripHeroTitle(trip);
   const heroUrl = safeHeroUrl(trip.heroImage);
   const totalStops = trip.days.reduce((sum, day) => sum + day.stops.length, 0);
   const fallbackEyebrow =
@@ -36,7 +44,7 @@ export function TripHeader({ trip }: TripHeaderProps) {
       <div className="trip-header__content">
         <div className="trip-overview">
           {eyebrowText ? <p className="eyebrow">{eyebrowText}</p> : null}
-          <h1>{trip.title}</h1>
+          <h1>{heroTitle}</h1>
           {hotelLabel ? (
             <p className="hotel">{`${LABELS.hotelPrefix}: ${hotelLabel}`}</p>
           ) : null}

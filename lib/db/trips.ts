@@ -126,6 +126,15 @@ async function recordRevision(
   }
 }
 
+const TRIP_DISPLAY_ORDER: Record<string, number> = {
+  "trip-sapporo": 0,
+  "trip-sydney": 1,
+};
+
+function tripDisplayRank(id: string): number {
+  return TRIP_DISPLAY_ORDER[id] ?? 2;
+}
+
 export function createTripsRepo(db: SupabaseClient) {
   return {
     async ensureSeeded(): Promise<void> {
@@ -142,7 +151,9 @@ export function createTripsRepo(db: SupabaseClient) {
       await this.ensureSeeded();
       const { data, error } = await db.from("trips").select("*").order("created_at", { ascending: true });
       if (error) throw error;
-      return (data as TripRow[]).map(rowToTrip);
+      return (data as TripRow[])
+        .map(rowToTrip)
+        .sort((a, b) => tripDisplayRank(a.id) - tripDisplayRank(b.id));
     },
 
     async getTrip(id: string): Promise<Trip | null> {

@@ -167,12 +167,13 @@ p {
 }
 
 h1 {
-  max-width: 12ch;
+  max-width: none;
   margin-bottom: var(--space-3);
   color: var(--ink);
   font-size: 3rem;
-  line-height: 1.02;
+  line-height: 1.12;
   letter-spacing: 0;
+  text-wrap: balance;
 }
 
 .hotel {

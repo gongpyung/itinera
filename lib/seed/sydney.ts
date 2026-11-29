@@ -11,8 +11,8 @@ export const sydneyTrip: Trip = {
   "theme": "airbnb",
   "visited": [],
   "version": 1,
-  "createdAt": "2026-01-01T00:00:00.000Z",
-  "updatedAt": "2026-01-01T00:00:00.000Z",
+  "createdAt": "2026-01-02T00:00:00.000Z",
+  "updatedAt": "2026-01-02T00:00:00.000Z",
   "hotel": {
     "name": "Meriton Suites Kent Street, Sydney",
     "displayName": "메리톤 켄트 스트리트",

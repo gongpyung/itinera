@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { CategoryFilter, uniqueCategories } from "@/components/CategoryFilter";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { DayChips } from "@/components/CategoryFilter";
 import { DayNav } from "@/components/DayNav";
 import { ItineraryList } from "@/components/ItineraryList";
 import { MapPanel } from "@/components/MapPanel";
@@ -24,7 +24,6 @@ export default function SharedTripPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeDay, setActiveDay] = useState("all");
-  const [activeCategories, setActiveCategories] = useState<Set<string>>(() => new Set());
   const [selectedStop, setSelectedStop] = useState<{ dayId: string; stopId: string } | null>(
     null,
   );
@@ -32,6 +31,7 @@ export default function SharedTripPage() {
     null,
   );
   const [visited, setVisited] = useState<string[]>([]);
+  const itineraryRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (!token) {
@@ -86,20 +86,6 @@ export default function SharedTripPage() {
     return "all";
   }, [trip, activeDay]);
 
-  const allCategories = useMemo(
-    () => (trip ? uniqueCategories(trip.days) : []),
-    [trip],
-  );
-
-  const effectiveCategories = useMemo(() => {
-    const valid = new Set(allCategories);
-    const next = new Set<string>();
-    for (const cat of activeCategories) {
-      if (valid.has(cat)) next.add(cat);
-    }
-    return next;
-  }, [allCategories, activeCategories]);
-
   const resolvedDay = useMemo(
     () => trip?.days.find((d) => d.id === selectedStop?.dayId) ?? null,
     [trip, selectedStop],
@@ -110,13 +96,19 @@ export default function SharedTripPage() {
     [resolvedDay, selectedStop],
   );
 
-  function handleToggleCategory(category: string) {
-    setActiveCategories((prev) => {
-      const next = new Set(prev);
-      if (next.has(category)) next.delete(category);
-      else next.add(category);
-      return next;
-    });
+  function handleSelectDay(dayId: string, scrollIntoView = false) {
+    setActiveDay(dayId);
+    if (dayId !== "all" && resolvedDay && resolvedDay.id !== dayId) {
+      setSelectedStop(null);
+    }
+    setInlineMapStop(null);
+    if (scrollIntoView) {
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      itineraryRef.current?.scrollIntoView({
+        behavior: reduced ? "auto" : "smooth",
+        block: "start",
+      });
+    }
   }
 
   function handleToggleVisited(dayId: string, stopId: string) {
@@ -163,56 +155,38 @@ export default function SharedTripPage() {
         <DayNav
           days={trip.days}
           activeDay={effectiveActiveDay}
-          onSelectDay={(dayId) => {
-            setActiveDay(dayId);
-            if (dayId !== "all" && resolvedDay && resolvedDay.id !== dayId) {
-              setSelectedStop(null);
-            }
-            setInlineMapStop(null);
-          }}
+          onSelectDay={handleSelectDay}
         />
 
-        <section className="itinerary" aria-label="공유 세부 일정">
+        <section ref={itineraryRef} className="itinerary" aria-label="공유 세부 일정">
           <div className="section-heading">
             <div>
               <p className="eyebrow">{LABELS.itineraryEyebrow}</p>
               <h2>{LABELS.itineraryHeading}</h2>
             </div>
-            <div className="section-heading__actions">
-              {effectiveActiveDay !== "all" || effectiveCategories.size > 0 ? (
+            {effectiveActiveDay !== "all" ? (
+              <div className="section-heading__actions">
                 <button
                   type="button"
                   className="compact-link"
-                  onClick={() => {
-                    setActiveDay("all");
-                    setActiveCategories(new Set());
-                  }}
+                  onClick={() => handleSelectDay("all")}
                 >
                   전체 보기
                 </button>
-              ) : null}
-              <button
-                type="button"
-                className="compact-link"
-                onClick={() => window.print()}
-              >
-                인쇄
-              </button>
-            </div>
+              </div>
+            ) : null}
           </div>
 
-          <CategoryFilter
-            categories={allCategories}
-            activeCategories={effectiveCategories}
-            hidden={effectiveActiveDay !== "all"}
-            onToggleCategory={handleToggleCategory}
+          <DayChips
+            days={trip.days}
+            activeDay={effectiveActiveDay}
+            onSelectDay={(dayId) => handleSelectDay(dayId, true)}
           />
 
           <ItineraryList
             days={trip.days}
             hotel={trip.hotel}
             activeDay={effectiveActiveDay}
-            activeCategories={effectiveCategories}
             selectedStop={
               resolvedDay && resolvedStop
                 ? { dayId: resolvedDay.id, stopId: resolvedStop.id }
