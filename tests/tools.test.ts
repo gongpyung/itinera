@@ -155,4 +155,26 @@ describe("AI research tools", () => {
     expect(promptFallback).toContain("google_search 사용");
     expect(promptFallback).toContain("google_search로 확인");
   });
+
+  it("returns ok:false instead of throwing on fetch timeout or invalid JSON", async () => {
+    process.env.NAVER_CLIENT_ID = "id";
+    process.env.NAVER_CLIENT_SECRET = "sec";
+    process.env.GOOGLE_PLACES_API_KEY = "places-key";
+
+    const timeoutFetch = vi.fn().mockRejectedValue(new DOMException("timed out", "TimeoutError"));
+    const naverTimeout = await searchNaver({ query: "오타루" }, timeoutFetch as any);
+    expect(naverTimeout).toMatchObject({ ok: false, items: [], sources: [] });
+    expect(naverTimeout.note).toBeTruthy();
+
+    const placesTimeout = await lookupPlace({ query: "Otaru" }, timeoutFetch as any);
+    expect(placesTimeout).toMatchObject({ ok: false, sources: [] });
+    expect(placesTimeout.note).toBeTruthy();
+
+    const badJsonFetch = vi.fn().mockResolvedValue(new Response("not-json", { status: 200 }));
+    const naverBadJson = await searchNaver({ query: "오타루" }, badJsonFetch as any);
+    expect(naverBadJson).toMatchObject({ ok: false, items: [], sources: [] });
+
+    const placesBadJson = await lookupPlace({ query: "Otaru" }, badJsonFetch as any);
+    expect(placesBadJson).toMatchObject({ ok: false, sources: [] });
+  });
 });

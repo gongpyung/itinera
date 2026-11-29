@@ -18,6 +18,22 @@ const NAVER_ENDPOINTS = {
   web: "https://openapi.naver.com/v1/search/webkr.json",
 } as const;
 
+async function fetchJson<T>(
+  fetchImpl: typeof fetch,
+  url: string,
+  init: RequestInit,
+  label: string,
+): Promise<{ ok: true; data: T } | { ok: false; note: string }> {
+  try {
+    const res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return { ok: false, note: `${label} 오류 (${res.status})` };
+    return { ok: true, data: (await res.json()) as T };
+  } catch (err) {
+    const reason = err instanceof Error && err.name === "TimeoutError" ? "시간 초과" : "요청 실패";
+    return { ok: false, note: `${label} ${reason}` };
+  }
+}
+
 export async function searchNaver(
   args: { query: string; target?: "blog" | "cafe" | "web"; limit?: number },
   fetchImpl: typeof fetch = fetch,
@@ -45,23 +61,24 @@ export async function searchNaver(
   url.searchParams.set("display", String(display));
   url.searchParams.set("sort", "sim");
 
-  const res = await fetchImpl(url.toString(), {
-    headers: {
-      "X-Naver-Client-Id": clientId,
-      "X-Naver-Client-Secret": clientSecret,
+  const result = await fetchJson<{
+    items?: Array<{ title?: string; description?: string; link?: string; postdate?: string }>;
+  }>(
+    fetchImpl,
+    url.toString(),
+    {
+      headers: {
+        "X-Naver-Client-Id": clientId,
+        "X-Naver-Client-Secret": clientSecret,
+      },
     },
-    signal: AbortSignal.timeout(8000),
-  });
-
-  if (!res.ok) {
-    return { ok: false, note: `네이버 검색 오류 (${res.status})`, items: [], sources: [] };
+    "네이버 검색",
+  );
+  if (!result.ok) {
+    return { ok: false, note: result.note, items: [], sources: [] };
   }
 
-  const payload = (await res.json()) as {
-    items?: Array<{ title?: string; description?: string; link?: string; postdate?: string }>;
-  };
-
-  const items = (payload.items ?? []).map((item) => ({
+  const items = (result.data.items ?? []).map((item) => ({
     title: stripHtml(item.title ?? ""),
     snippet: stripHtml(item.description ?? ""),
     url: item.link ?? "",
@@ -100,27 +117,7 @@ export async function lookupPlace(
     };
   }
 
-  const res = await fetchImpl("https://places.googleapis.com/v1/places:searchText", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "X-Goog-Api-Key": apiKey,
-      "X-Goog-FieldMask": PLACES_FIELD_MASK,
-    },
-    body: JSON.stringify({
-      textQuery: args.query.slice(0, 160),
-      languageCode: "ko",
-      regionCode: args.region?.slice(0, 4),
-      maxResultCount: 1,
-    }),
-    signal: AbortSignal.timeout(8000),
-  });
-
-  if (!res.ok) {
-    return { ok: false, note: `Places 조회 오류 (${res.status})`, sources: [] };
-  }
-
-  const data = (await res.json()) as {
+  const result = await fetchJson<{
     places?: Array<{
       id?: string;
       displayName?: { text?: string };
@@ -132,9 +129,30 @@ export async function lookupPlace(
       googleMapsUri?: string;
       businessStatus?: string;
     }>;
-  };
+  }>(
+    fetchImpl,
+    "https://places.googleapis.com/v1/places:searchText",
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Goog-Api-Key": apiKey,
+        "X-Goog-FieldMask": PLACES_FIELD_MASK,
+      },
+      body: JSON.stringify({
+        textQuery: args.query.slice(0, 160),
+        languageCode: "ko",
+        regionCode: args.region?.slice(0, 4),
+        maxResultCount: 1,
+      }),
+    },
+    "Places 조회",
+  );
+  if (!result.ok) {
+    return { ok: false, note: result.note, sources: [] };
+  }
 
-  const first = data.places?.[0];
+  const first = result.data.places?.[0];
   if (!first) {
     return { ok: false, note: "일치하는 장소를 찾지 못했습니다.", sources: [] };
   }
