@@ -1,0 +1,239 @@
+@media (max-width: 1180px) {
+  .trip-header__content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hero-photo,
+  .hero-media {
+    min-height: 280px;
+  }
+
+  .planner {
+    grid-template-columns: 88px minmax(0, 1fr);
+  }
+
+  .map-panel {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .itinerary {
+    grid-column: 2;
+  }
+
+  .map-panel__inner {
+    position: relative;
+    top: auto;
+  }
+}
+
+@media (max-width: 720px) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .trip-header__content {
+    gap: var(--space-5);
+    padding: var(--space-6) var(--space-4) var(--space-5);
+  }
+
+  h1 {
+    max-width: 100%;
+    font-size: 2.2rem;
+  }
+
+  .hotel {
+    margin-bottom: var(--space-4);
+  }
+
+  .trip-search {
+    align-self: stretch;
+    min-height: 56px;
+  }
+
+  .trip-summary {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+
+  .hero-photo,
+  .hero-media {
+    min-height: 220px;
+  }
+
+  .planner {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-4) var(--space-6);
+  }
+
+  .day-nav {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    flex-direction: row;
+    order: 1;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    margin: 0;
+    padding: var(--space-2) var(--space-4);
+    border-radius: var(--radius-panel);
+  }
+
+  .day-nav__button {
+    flex: 0 0 auto;
+  }
+
+  .map-panel {
+    display: none;
+  }
+
+  .itinerary {
+    order: 2;
+  }
+
+  .section-heading,
+  .map-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .section-heading {
+    gap: var(--space-3);
+  }
+
+  .category-filter {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    width: 100%;
+    padding-bottom: var(--space-1);
+  }
+
+  .category-filter__chip {
+    flex: 0 0 auto;
+  }
+
+  .day-card__header {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .day-card__header .route-link {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  .stop-row {
+    grid-template-columns: minmax(0, 1fr) 56px;
+  }
+
+  .stop-card {
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: var(--space-3);
+    padding: var(--space-3);
+  }
+
+  .stop-title-row {
+    flex-wrap: wrap;
+  }
+
+  .stop-check {
+    margin-right: var(--space-2);
+  }
+
+  .inline-map {
+    display: grid;
+    overflow: hidden;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+
+  .inline-map__toolbar {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border-top: 1px solid var(--line);
+    background: var(--surface-soft);
+  }
+
+  .inline-map__toolbar h4 {
+    margin: 0;
+    color: var(--ink);
+    font-size: 1.02rem;
+    line-height: 1.3;
+    letter-spacing: 0;
+  }
+
+  .inline-map__close {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 0 var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--ink);
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-weight: 800;
+  }
+
+  .inline-map__frame {
+    min-height: 300px;
+    background: var(--surface-soft);
+  }
+
+  .inline-map__frame iframe {
+    display: block;
+    width: 100%;
+    height: 300px;
+    border: 0;
+  }
+
+  .inline-map__details {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    background: var(--surface);
+  }
+}
+
+@media (max-width: 430px) {
+  h1 {
+    font-size: 2.05rem;
+  }
+
+  .trip-search {
+    border-radius: 28px;
+  }
+
+  .trip-summary {
+    font-size: 0.84rem;
+  }
+
+  .hero-photo,
+  .hero-media {
+    min-height: 190px;
+  }
+
+  .section-heading h2,
+  .map-toolbar h2 {
+    font-size: 1.28rem;
+  }
+
+  .stop-card {
+    grid-template-columns: 50px minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
+}

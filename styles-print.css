@@ -1,0 +1,166 @@
+@media print {
+  body {
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 10pt;
+    line-height: 1.4;
+  }
+
+  .hero-photo,
+  .hero-media,
+  .day-nav,
+  .map-panel,
+  .category-filter,
+  .stop-check,
+  .compact-link,
+  .map-open-link,
+  .route-link,
+  .place-link,
+  .inline-map,
+  .map-actions {
+    display: none !important;
+  }
+
+  .trip-header {
+    border-bottom: 1pt solid var(--line);
+    background: none;
+  }
+
+  .trip-header__content {
+    display: block;
+    width: auto;
+    padding: 0 0 8pt;
+  }
+
+  h1 {
+    max-width: none;
+    margin-bottom: 4pt;
+    font-size: 18pt;
+    line-height: 1.2;
+  }
+
+  .eyebrow {
+    color: var(--muted);
+    font-size: 8pt;
+  }
+
+  .hotel {
+    color: var(--ink);
+    font-size: 10pt;
+  }
+
+  .trip-search {
+    min-height: auto;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .trip-search__mark {
+    display: none;
+  }
+
+  .trip-summary {
+    color: var(--ink);
+    font-size: 9pt;
+  }
+
+  .planner {
+    display: block;
+    width: auto;
+    margin: 0;
+    padding: 0;
+  }
+
+  .section-heading {
+    margin-bottom: 6pt;
+  }
+
+  .section-heading h2 {
+    font-size: 12pt;
+  }
+
+  .day-list {
+    display: block;
+  }
+
+  .day-card {
+    break-inside: auto;
+    page-break-inside: auto;
+    margin-bottom: 10pt;
+    border: 1pt solid var(--line);
+    border-radius: 0;
+  }
+
+  .day-card__header {
+    display: block;
+    padding: 6pt;
+    border-bottom: 1pt solid var(--line);
+  }
+
+  .day-number {
+    display: inline;
+    width: auto;
+    height: auto;
+    margin-right: 4pt;
+    border-radius: 0;
+    background: none;
+    color: var(--ink);
+  }
+
+  .day-card__header h3 {
+    display: inline;
+    font-size: 10pt;
+  }
+
+  .day-meta {
+    margin-top: 3pt;
+    color: var(--muted);
+    font-size: 8pt;
+  }
+
+  .stop-row {
+    display: block;
+    border-bottom: 1pt solid var(--line);
+  }
+
+  .stop-card {
+    display: block;
+    min-height: auto;
+    padding: 6pt;
+  }
+
+  .stop-time {
+    display: inline;
+    margin-right: 5pt;
+    color: var(--ink);
+    font-size: 8pt;
+  }
+
+  .stop-body {
+    display: inline;
+  }
+
+  .stop-title-row {
+    display: inline;
+  }
+
+  .stop-name {
+    font-size: 9pt;
+  }
+
+  .stop-category,
+  .tag {
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font-size: 7pt;
+  }
+
+  .stop-note {
+    display: block;
+    margin-top: 2pt;
+    color: var(--muted);
+    font-size: 8pt;
+  }
+}

@@ -7,13 +7,12 @@ window.TRIP_CONFIG = {
   htmlLang: "ko",
 
   /** Browser tab title */
-  documentTitle: "콩부부 시드니 여행 ❤️",
+  documentTitle: "콩부부 시드니 여행",
 
   /** Small uppercase label above the main heading (date range, season, etc.) */
   eyebrow: "4월 30일 - 5월 5일",
 
-  /** Main heading text shown over the hero image */
-  title: "콩부부 시드니 여행 ❤️",
+  title: "콩부부 시드니 여행",
 
   /** Hotel block tag prefix; the hotel name comes from data/itinerary.js */
   hotelLabelPrefix: "숙소",
@@ -62,6 +61,7 @@ window.TRIP_CONFIG = {
 
   /**
    * Color theme preset. Pick one of:
+   *   airbnb     — white canvas / rausch accent / ink text (default)
    *   harbour     — teal / coral / amber (sydney default)
    *   sakura      — soft pink / cream
    *   ocean       — cyan / blue
@@ -69,5 +69,5 @@ window.TRIP_CONFIG = {
    *   sunset      — orange / coral
    *   monochrome  — neutral grey
    */
-  theme: "harbour",
+  theme: "airbnb",
 };

@@ -1,0 +1,102 @@
+# Itinera Design System
+
+This is the source of truth for Itinera UI work. The system is Airbnb-inspired, not an Airbnb clone: do not use Airbnb logos, wordmarks, proprietary font files, trademarked assets, or brand copy. Adapt the product principles to this static travel planner.
+
+## 1. Atmosphere & Identity
+
+Itinera should feel like a calm trip-planning workspace: bright, personal, tactile, and ready to use while traveling. The page opens on a white canvas with confident trip information and a real destination photo nearby. The photo should breathe as media, never carry primary text.
+
+The product personality is "organized travel companion": lightweight enough for mobile use, dense enough for repeated itinerary scanning, and warm enough for a couple or small group trip. Avoid marketing-page drama, gradient backgrounds, decorative blobs, and oversized empty cards.
+
+## 2. Color
+
+Use neutrals first. Rausch is an accent for decisive active states and primary actions, not a page-wide wash.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| Canvas White | `#ffffff` | Page background and primary surfaces |
+| Soft Cloud | `#f7f7f7` | Subtle bands, inactive controls, map placeholders |
+| Cloud | `#f2f2f2` | Hover fills and low-priority separators |
+| Ink | `#222222` | Main text |
+| Fog | `#717171` | Secondary text |
+| Hairline | `#dddddd` | Borders and row dividers |
+| Ash | `#b0b0b0` | Disabled or quiet affordances |
+| Rausch | `#ff385c` | Active state, primary action, selected indicator |
+| Deep Rausch | `#e00b41` | Hover/focus pressed accent |
+| Blush | `#fff0f3` | Selected soft backgrounds |
+| Info Blue | `#006c9f` | Route and external-map links when not primary |
+| Status Green | `#008a05` | Completed/free positive state |
+| Status Green Soft | `#eef8ef` | Positive tag fill |
+| Status Amber | `#b35c00` | General tags and planning notes |
+| Status Amber Soft | `#fff5ea` | General tag fill |
+
+Legacy theme presets may remain available for old trips, but the default product theme is `airbnb`. New colors must be added here before use.
+
+Legacy preset accent values are intentionally preserved for old trips: harbour `#007c75`, `#005f5a`, `#eef7f4`, `#2f5f98`; sakura `#e8435a`, `#c33147`, `#ffefee`; ocean `#0891b2`, `#0e7490`, `#ecfeff`; forest `#16a34a`, `#15803d`, `#ecfdf5`; sunset `#ea580c`, `#c2410c`, `#fff7ed`; monochrome `#4b5563`, `#374151`, `#f3f4f6`.
+
+## 3. Typography
+
+Use system fonts only:
+
+```css
+font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+  "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+```
+
+Do not import proprietary typefaces. Keep letter spacing at `0`. Use clear hierarchy:
+
+- Page title: 44-48px desktop, 34-36px mobile, 1.02 line-height.
+- Section title: 22-24px.
+- Card title/place name: 16-18px.
+- Body and notes: 14-15px.
+- Micro labels and chips: 12-13px, bold, never tiny.
+
+## 4. Spacing & Layout
+
+Use an 8px spacing system: `4`, `8`, `12`, `16`, `24`, `32`, `40`, `48`, `64`. Fine offsets such as `6`, `10`, `14`, `18`, and `20` are allowed only inside compact controls, photo radius, or optical alignment.
+
+Desktop layout is a three-column planner: day controls, itinerary, sticky place/map panel. Tablet collapses the map under the header but keeps the sticky panel useful. Mobile hides the desktop map panel and uses inline maps under selected stops.
+
+Fixed-format controls need stable dimensions: day buttons, chips, visited toggles, route buttons, map iframes, and inline maps must not resize unpredictably on hover or state changes. Touch targets must be at least 44px.
+
+## 5. Components
+
+Trip chrome: white-canvas header with eyebrow, title, hotel line, search-like summary pill, and rounded destination photo. Primary text must never sit over the photo.
+
+Summary pill: rounded border, small icon dot or CSS symbol, and short chips derived from `tripConfig.summaryChips`.
+
+Day navigation: segmented vertical rail on desktop, horizontal sticky rail on mobile. Active state uses Rausch sparingly with a low-ink inactive state.
+
+Category chips: pill controls with Hairline borders, Blush selected fill, Rausch border/text, and `aria-pressed` states.
+
+Day card: repeated itinerary unit with 8px radius, Hairline border, white surface, compact header, and row dividers. Do not add heavy shadows to repeated day cards.
+
+Stop row: time column, place name, category chip, note, tags, and a 44px visited control. Active rows use a narrow Rausch indicator and Blush background.
+
+Visited control: 44px circular or rounded-square button with visible focus and pressed states. It must update `aria-pressed` and preserve `localStorage` behavior.
+
+Place/map panel: sticky elevated panel with rounded media-safe radius, Hairline border, three-layer elevation, map iframe, selected place details, and external Google Maps actions.
+
+Inline mobile map: inserted below the active stop, framed as a compact place panel with a clear close button and 44px targets.
+
+Print: remove map/media/actions/filter chrome and leave a clean readable itinerary.
+
+## 6. Motion & Interaction
+
+Use short transitions only: 120-180ms for color, border, transform, and shadow. Prefer subtle translate or background feedback over large animation. Respect `prefers-reduced-motion: reduce` by disabling transitions and smooth scrolling.
+
+Focus states must be visible on all interactive controls. Hover cannot be the only signal. State changes must not shift layout.
+
+## 7. Depth & Surface
+
+Default surfaces are flat white with Hairline borders. Repeated itinerary cards stay mostly flat. Use elevation only for sticky or floating surfaces: top navigation rails, summary/search pill, and the map/place panel.
+
+The approved elevated shadow is a three-layer stack based on Ink opacity. If another shadow is needed, add it here first and explain which component owns it.
+
+## Future Work Rules
+
+- Read this file before changing UI, DOM structure, CSS, visual copy, manifest colors, or print styles.
+- Update this file before adding a new token, component, state, breakpoint, or motion pattern.
+- Keep Itinera zero-dependency unless the user explicitly changes the architecture.
+- Keep trip data backward-compatible. Do not require new fields in `config/trip.config.js` or `data/itinerary.js`.
+- Preserve day filters, category filters, stop selection/hash links, visited state, Google Maps links/iframes, mobile inline maps, service worker registration, and print output.

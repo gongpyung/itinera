@@ -1,8 +1,15 @@
-const CACHE_VERSION = "itinera-v1";
+const CACHE_VERSION = "itinera-v4";
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
+  "./styles-controls.css",
+  "./styles-itinerary.css",
+  "./styles-map.css",
+  "./styles-responsive.css",
+  "./styles-print.css",
+  "./app.helpers.js",
+  "./app.render.js",
   "./app.js",
   "./config/trip.config.js",
   "./data/itinerary.js",

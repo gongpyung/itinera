@@ -1,12 +1,12 @@
 {
-  "name": "콩부부 시드니 여행 ❤️",
+  "name": "콩부부 시드니 여행",
   "short_name": "시드니 여행",
   "description": "재사용 가능한 여행 일정",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "theme_color": "#007c75",
-  "background_color": "#f6f7f3",
+  "theme_color": "#ff385c",
+  "background_color": "#ffffff",
   "icons": [
     {
       "src": "icon.svg",

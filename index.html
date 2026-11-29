@@ -9,19 +9,29 @@
     <link rel="preconnect" href="https://images.unsplash.com" />
     <link rel="manifest" href="manifest.json" />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
-    <meta name="theme-color" content="#007c75" />
+    <meta name="theme-color" content="#ff385c" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles-controls.css" />
+    <link rel="stylesheet" href="styles-itinerary.css" />
+    <link rel="stylesheet" href="styles-map.css" />
+    <link rel="stylesheet" href="styles-responsive.css" />
+    <link rel="stylesheet" href="styles-print.css" />
   </head>
   <body>
     <div class="app-shell">
-      <header class="trip-header">
-        <div class="hero-media" aria-hidden="true"></div>
+      <header class="trip-header" aria-label="여행 개요">
         <div class="trip-header__content">
-          <div>
+          <div class="trip-overview">
             <p class="eyebrow" id="tripEyebrow"></p>
             <h1 id="tripTitle"></h1>
-            <div class="trip-summary" id="tripSummary" aria-label="여행 요약"></div>
             <p class="hotel" id="tripHotel"></p>
+            <div class="trip-search" role="group" aria-label="여행 요약">
+              <span class="trip-search__mark" aria-hidden="true"></span>
+              <div class="trip-summary" id="tripSummary"></div>
+            </div>
+          </div>
+          <div class="hero-photo" aria-hidden="true">
+            <div class="hero-media"></div>
           </div>
         </div>
       </header>
@@ -31,6 +41,7 @@
           <button
             class="day-nav__button is-active"
             data-day="all"
+            aria-pressed="true"
             type="button"
             id="allDaysButton"
           ></button>
@@ -84,6 +95,8 @@
 
     <script src="config/trip.config.js"></script>
     <script src="data/itinerary.js"></script>
+    <script src="app.helpers.js"></script>
+    <script src="app.render.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
