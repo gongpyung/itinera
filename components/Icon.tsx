@@ -19,6 +19,7 @@ export type IconName =
   | "send"
   | "share"
   | "sparkles"
+  | "stop"
   | "trash"
   | "undo"
   | "unlock"
@@ -87,6 +88,7 @@ const PATHS: Record<IconName, ReactNode> = {
   sparkles: (
     <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z" />
   ),
+  stop: <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none" />,
   trash: (
     <>
       <path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />

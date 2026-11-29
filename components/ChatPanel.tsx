@@ -5,6 +5,7 @@ import type { ChatMessage, PatchProposal, Trip } from "@/lib/types";
 import { ActivityFeed } from "./ActivityFeed";
 import { ClarificationCard } from "./ClarificationCard";
 import { Icon } from "./Icon";
+import { MarkdownContent } from "./MarkdownContent";
 import { PlaceCardView } from "./PlaceCardView";
 import { ProposalCard } from "./ProposalCard";
 
@@ -20,6 +21,7 @@ export type ChatPanelProps = {
   onOpen: () => void;
   onClose: () => void;
   onSend: (text: string) => Promise<void> | void;
+  onStop?: () => void;
   onClear: () => Promise<void> | void;
   onApplyProposal: (messageId: string, proposal: PatchProposal) => Promise<void> | void;
   onDismissProposal: (messageId: string) => Promise<void> | void;
@@ -45,6 +47,7 @@ export function ChatPanel({
   onOpen,
   onClose,
   onSend,
+  onStop,
   onClear,
   onApplyProposal,
   onDismissProposal,
@@ -69,9 +72,24 @@ export function ChatPanel({
   }, [open]);
 
   useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [input, open]);
+
+  useEffect(() => {
     if (!open) return;
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [open, messages, streaming]);
+
+  function handleClose() {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && panelRef.current?.contains(active)) {
+      active.blur();
+    }
+    onClose();
+  }
 
   async function submitText(raw: string) {
     const trimmed = raw.trim();
@@ -98,7 +116,7 @@ export function ChatPanel({
         <div
           className="chat-backdrop"
           aria-hidden="true"
-          onClick={onClose}
+          onClick={handleClose}
         />
       ) : null}
 
@@ -111,7 +129,7 @@ export function ChatPanel({
         inert={!open}
         onKeyDown={(event) => {
           if (open && event.key === "Escape" && !event.nativeEvent.isComposing) {
-            onClose();
+            handleClose();
           }
         }}
       >
@@ -136,7 +154,7 @@ export function ChatPanel({
             <button
               type="button"
               className="chat-panel__icon-btn"
-              onClick={onClose}
+              onClick={handleClose}
             >
               패널 접기
             </button>
@@ -169,17 +187,45 @@ export function ChatPanel({
           ) : (
             messages.map((message) => {
               const isStreamingThis = streaming && message.id === streamingMessageId;
-              const showBubble = Boolean(message.content) || isStreamingThis;
+              const hasActiveStep = Boolean(
+                message.steps?.some((step) => step.status === "running"),
+              );
+              const showTyping =
+                message.role === "assistant" &&
+                isStreamingThis &&
+                !message.content &&
+                !hasActiveStep;
 
               return (
                 <div key={message.id} className={`chat-msg chat-msg--${message.role}`}>
                   {message.role === "assistant" && message.steps?.length ? (
-                    <ActivityFeed steps={message.steps} streaming={isStreamingThis} />
+                    <ActivityFeed
+                      steps={message.steps}
+                      streaming={isStreamingThis}
+                      sourceCount={message.sources?.length ?? 0}
+                    />
                   ) : null}
 
-                  {showBubble ? (
+                  {showTyping ? (
+                    <div className="chat-typing" role="status" aria-live="polite">
+                      <span className="chat-typing__dots" aria-hidden="true">
+                        <span />
+                        <span />
+                        <span />
+                      </span>
+                      <span className="activity-feed__title is-shimmer">
+                        답변을 정리하고 있어요
+                      </span>
+                    </div>
+                  ) : null}
+
+                  {message.content ? (
                     <div className="chat-msg__bubble">
-                      {message.content || "조사하고 있어요..."}
+                      {message.role === "assistant" ? (
+                        <MarkdownContent content={message.content} streaming={isStreamingThis} />
+                      ) : (
+                        message.content
+                      )}
                     </div>
                   ) : null}
 
@@ -239,14 +285,26 @@ export function ChatPanel({
             disabled={streaming || !trip}
             aria-label="AI 채팅 메시지 입력"
           />
-          <button
-            type="submit"
-            className="btn btn--primary"
-            disabled={streaming || !trip || !input.trim()}
-            aria-label="전송"
-          >
-            <Icon name="send" size={16} />
-          </button>
+          {streaming && onStop ? (
+            <button
+              type="button"
+              className="btn chat-stop-btn"
+              onClick={onStop}
+              aria-label="생성 중단"
+              title="생성 중단"
+            >
+              <Icon name="stop" size={14} />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className="btn btn--primary"
+              disabled={!trip || !input.trim()}
+              aria-label="전송"
+            >
+              <Icon name="send" size={16} />
+            </button>
+          )}
         </form>
       </aside>
 

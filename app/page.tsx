@@ -796,6 +796,7 @@ export default function HomePage() {
         onOpen={handleOpenChatFromFab}
         onClose={() => setChatOpen(false)}
         onSend={chat.sendMessage}
+        onStop={chat.stopStreaming}
         onClear={handleClearChat}
         onApplyProposal={handleApplyProposal}
         onDismissProposal={handleDismissProposal}

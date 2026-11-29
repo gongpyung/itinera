@@ -28,13 +28,20 @@ function safeExternalUrl(raw?: string): string {
   }
 }
 
-function truncateText(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+function sourceHostname(raw: string): string {
+  try {
+    return new URL(raw).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
 }
 
 export function PlaceCardView({ places = [], sources = [] }: PlaceCardViewProps) {
   const validSources = sources
-    .map((source) => ({ ...source, safeUrl: safeExternalUrl(source.url) }))
+    .map((source) => ({
+      ...source,
+      safeUrl: safeExternalUrl(source.url),
+    }))
     .filter((source) => Boolean(source.safeUrl));
 
   if (places.length === 0 && validSources.length === 0) return null;
@@ -86,20 +93,27 @@ export function PlaceCardView({ places = [], sources = [] }: PlaceCardViewProps)
       })}
 
       {validSources.length > 0 ? (
-        <div className="source-chips" aria-label="참고 출처">
-          {validSources.map((source, index) => (
-            <a
-              key={`${source.safeUrl}-${index}`}
-              className="source-chip"
-              href={source.safeUrl}
-              target="_blank"
-              rel="noreferrer"
-              title={source.snippet || source.title}
-            >
-              <strong>{PROVIDER_LABELS[source.provider]}</strong>
-              <span>{truncateText(source.title || source.safeUrl, 24)}</span>
-            </a>
-          ))}
+        <div className="source-strip" aria-label="참고 출처">
+          {validSources.map((source, index) => {
+            const host = sourceHostname(source.safeUrl);
+            return (
+              <a
+                key={`${source.safeUrl}-${index}`}
+                className="source-card"
+                href={source.safeUrl}
+                target="_blank"
+                rel="noreferrer"
+                title={source.snippet || source.title}
+              >
+                <span className="source-card__provider">
+                  <span className={`source-card__dot is-${source.provider}`} aria-hidden="true" />
+                  <span>{PROVIDER_LABELS[source.provider]}</span>
+                  {host ? <span className="source-card__host">· {host}</span> : null}
+                </span>
+                <span className="source-card__title">{source.title || host || source.safeUrl}</span>
+              </a>
+            );
+          })}
         </div>
       ) : null}
     </>

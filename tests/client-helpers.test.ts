@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { parseLocationHash } from "@/lib/format";
 import type { Trip } from "@/lib/types";
-import { finalizePendingSteps, parseSseBuffer } from "@/lib/useAgentChat";
+import { finalizePendingSteps, parseSseBuffer, upsertStep } from "@/lib/useAgentChat";
 import {
   findTouchedStopIds,
   readLocalVisited,
@@ -169,5 +169,26 @@ describe("client helpers", () => {
     );
     expect(withEmptyAssistant).toHaveLength(1);
     expect(withEmptyAssistant[0].id).toBe("u1");
+  });
+
+  it("replaces optimistic client-analyze placeholder once real server steps arrive", () => {
+    const initial = [
+      {
+        id: "client-analyze",
+        tool: "analyze" as const,
+        label: "질문을 분석하고 있어요",
+        status: "running" as const,
+      },
+    ];
+    const afterServer = upsertStep(initial, {
+      id: "step-1",
+      tool: "google_search",
+      label: "Google 웹 검색",
+      queries: ["부천 날씨"],
+      status: "running",
+    });
+    expect(afterServer).toHaveLength(1);
+    expect(afterServer[0].id).toBe("step-1");
+    expect(afterServer[0].queries).toEqual(["부천 날씨"]);
   });
 });

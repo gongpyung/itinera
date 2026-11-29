@@ -277,8 +277,10 @@ describe("Gemini 4 Hydrogen agent loop", () => {
     expect(fnResponseTurn.role).toBe("user");
     expect(fnResponseTurn.parts[0].functionResponse.name).toBe("search_naver");
     expect(fnResponseTurn.parts[0].functionResponse.response.ok).toBe(true);
-    expect(result.steps).toHaveLength(1);
-    expect(result.steps[0].status).toBe("done");
+    expect(result.steps.map((s) => s.tool)).toEqual(["analyze", "search_naver"]);
+    expect(result.steps.every((s) => s.status === "done")).toBe(true);
+    expect(result.steps[1].queries).toEqual(["삿포로 스프카레 가라쿠"]);
+    expect(result.steps[1].detail).toBe("1건 확인");
     expect(result.sources[0].url).toBe("https://blog.naver.com/garaku/1");
     expect(result.proposal?.ops).toHaveLength(1);
     expect(events.some((e) => e.event === "step")).toBe(true);
@@ -360,6 +362,90 @@ describe("Gemini 4 Hydrogen agent loop", () => {
     expect(events.filter((e) => e.event === "delta").map((e) => e.data.text)).toEqual([
       "오도리 공원을 추천합니다.",
     ]);
+  });
+
+  it("emits live analyze, GOOGLE_SEARCH_WEB toolCall/toolResponse steps with queries, and grounding sources", async () => {
+    const events: Array<{ event: string; data: any }> = [];
+    const generateContentStream = vi.fn(async () =>
+      fakeStream([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    toolCall: {
+                      id: "gs_1",
+                      toolType: "GOOGLE_SEARCH_WEB",
+                      args: { queries: ["부천 신중동 날씨", "부천 내일 기온"] },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    toolResponse: {
+                      id: "gs_1",
+                      toolType: "GOOGLE_SEARCH_WEB",
+                      response: {},
+                    },
+                  },
+                ],
+              },
+              groundingMetadata: {
+                webSearchQueries: ["부천 신중동 날씨", "부천 내일 기온"],
+                groundingChunks: [
+                  { web: { uri: "https://weather.example.com/bucheon", title: "부천 예보" } },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          candidates: [
+            {
+              content: {
+                parts: [{ text: "### 11월 30일\n맑음" }],
+              },
+            },
+          ],
+        },
+      ]),
+    );
+
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      turns: [{ role: "user", content: "부천 날씨 알려줘" }],
+      emit: (event, data) => events.push({ event, data }),
+      client: { models: { generateContentStream } },
+    });
+
+    expect(result.steps.map((s) => [s.tool, s.status])).toEqual([
+      ["analyze", "done"],
+      ["google_search", "done"],
+    ]);
+    expect(result.steps[1].queries).toEqual(["부천 신중동 날씨", "부천 내일 기온"]);
+    expect(result.steps[1].detail).toBe("출처 1건 확인");
+    expect(result.sources).toEqual([
+      {
+        provider: "google",
+        title: "부천 예보",
+        url: "https://weather.example.com/bucheon",
+      },
+    ]);
+    const stepEvents = events.filter((e) => e.event === "step").map((e) => [e.data.tool, e.data.status]);
+    expect(stepEvents).toContainEqual(["analyze", "running"]);
+    expect(stepEvents).toContainEqual(["google_search", "running"]);
+    expect(stepEvents).toContainEqual(["google_search", "done"]);
+    expect(events.some((e) => e.event === "sources")).toBe(true);
   });
 });
 

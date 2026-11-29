@@ -49,12 +49,34 @@ export function normalizeTurns(turns: Array<{ role: "user" | "assistant"; conten
   return merged;
 }
 
-function appendUniqueSources(target: SourceRef[], incoming: SourceRef[]) {
+function appendUniqueSources(target: SourceRef[], incoming: SourceRef[]): number {
+  let added = 0;
   for (const src of incoming) {
     if (!target.some((existing) => existing.url === src.url)) {
       target.push(src);
+      added += 1;
     }
   }
+  return added;
+}
+
+function extractSearchQueries(args: Record<string, unknown> | undefined): string[] {
+  if (!args) return [];
+  const raw = Array.isArray(args.queries)
+    ? args.queries
+    : typeof args.query === "string"
+      ? [args.query]
+      : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const clean = String(item ?? "").trim();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= 4) break;
+  }
+  return out;
 }
 
 function createStepSignal(
@@ -119,6 +141,15 @@ export async function runAgentTurn(params: {
   }));
 
   const deadline = Date.now() + TIMEOUT_MS;
+  let analyzeStep: AgentStep | null = null;
+  const googleStepsById = new Map<string, AgentStep>();
+
+  const finishStep = (step: AgentStep | null, nextLabel?: string) => {
+    if (!step || step.status !== "running") return;
+    step.status = "done";
+    if (nextLabel) step.label = nextLabel;
+    params.emit("step", { ...step });
+  };
 
   for (let stepIdx = 0; stepIdx < MAX_STEPS; stepIdx += 1) {
     if (params.signal?.aborted) break;
@@ -128,9 +159,22 @@ export async function runAgentTurn(params: {
       break;
     }
 
+    if (stepIdx === 0) {
+      analyzeStep = {
+        id: newId("step"),
+        tool: "analyze",
+        label: "질문과 현재 일정을 확인하고 있어요",
+        status: "running",
+      };
+      steps.push(analyzeStep);
+      params.emit("step", { ...analyzeStep });
+    }
+
     const modelParts: any[] = [];
     const functionCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
     const stepSignal = createStepSignal(remainingMs, params.signal);
+    let lastStepGoogle: AgentStep | null = null;
+    let emittedSourcesInStep = false;
 
     try {
       const stream = await ai.models.generateContentStream({
@@ -149,11 +193,15 @@ export async function runAgentTurn(params: {
       for await (const chunk of stream) {
         if (params.signal?.aborted) break;
         const candidate = chunk?.candidates?.[0];
-        const gChunks = candidate?.groundingMetadata?.groundingChunks;
+        const gMeta = candidate?.groundingMetadata;
+        const gChunks = gMeta?.groundingChunks;
+        let groundingUriCount = 0;
+
         if (Array.isArray(gChunks)) {
           const groundingSources: SourceRef[] = [];
           for (const gc of gChunks) {
             if (gc?.web?.uri) {
+              groundingUriCount += 1;
               groundingSources.push({
                 provider: "google",
                 title: gc.web.title || gc.web.uri,
@@ -161,13 +209,45 @@ export async function runAgentTurn(params: {
               });
             }
           }
-          appendUniqueSources(sources, groundingSources);
+          if (appendUniqueSources(sources, groundingSources) > 0) {
+            emittedSourcesInStep = true;
+            params.emit("sources", { sources: [...sources] });
+          }
         }
 
         const parts = candidate?.content?.parts ?? [];
         for (const part of parts) {
           modelParts.push(part);
+
+          const toolCall = (part as any)?.toolCall;
+          if (toolCall && (!toolCall.toolType || toolCall.toolType === "GOOGLE_SEARCH_WEB")) {
+            finishStep(analyzeStep, "질문 분석 완료");
+            const queries = extractSearchQueries(toolCall.args as Record<string, unknown> | undefined);
+            const tcId =
+              typeof toolCall.id === "string" && toolCall.id ? toolCall.id : newId("step");
+            const gStep: AgentStep = {
+              id: tcId,
+              tool: "google_search",
+              label: queries.length > 0 ? "Google 웹 검색" : "Google에서 최신 정보를 찾는 중",
+              queries: queries.length > 0 ? queries : undefined,
+              status: "running",
+            };
+            steps.push(gStep);
+            googleStepsById.set(tcId, gStep);
+            lastStepGoogle = gStep;
+            params.emit("step", { ...gStep });
+          }
+
+          const toolResponse = (part as any)?.toolResponse;
+          if (toolResponse) {
+            const trId = typeof toolResponse.id === "string" ? toolResponse.id : "";
+            const gStep = (trId ? googleStepsById.get(trId) : undefined) ?? lastStepGoogle;
+            finishStep(gStep ?? null);
+          }
+
           if (!part?.thought && typeof part?.text === "string" && part.text) {
+            finishStep(analyzeStep, "질문 분석 완료");
+            finishStep(lastStepGoogle);
             fullText += part.text;
             params.emit("delta", { text: part.text });
           }
@@ -178,6 +258,42 @@ export async function runAgentTurn(params: {
             });
           }
         }
+
+        const metaQueries = extractSearchQueries(
+          Array.isArray(gMeta?.webSearchQueries)
+            ? { queries: gMeta.webSearchQueries }
+            : undefined,
+        );
+        const detailText = groundingUriCount > 0 ? `출처 ${groundingUriCount}건 확인` : undefined;
+        if (metaQueries.length > 0 && !lastStepGoogle) {
+          finishStep(analyzeStep, "질문 분석 완료");
+          const gStep: AgentStep = {
+            id: newId("step"),
+            tool: "google_search",
+            label: "Google 웹 검색",
+            queries: metaQueries,
+            detail: detailText,
+            status: "done",
+          };
+          steps.push(gStep);
+          lastStepGoogle = gStep;
+          params.emit("step", { ...gStep });
+        } else if (lastStepGoogle) {
+          let changed = false;
+          if (metaQueries.length > 0 && (!lastStepGoogle.queries || lastStepGoogle.queries.length === 0)) {
+            lastStepGoogle.queries = metaQueries;
+            lastStepGoogle.label = "Google 웹 검색";
+            changed = true;
+          }
+          if (detailText && !lastStepGoogle.detail) {
+            lastStepGoogle.detail = detailText;
+            lastStepGoogle.status = "done";
+            changed = true;
+          }
+          if (changed) {
+            params.emit("step", { ...lastStepGoogle });
+          }
+        }
       }
     } finally {
       stepSignal.cleanup();
@@ -185,8 +301,11 @@ export async function runAgentTurn(params: {
 
     if (params.signal?.aborted) break;
 
-    if (sources.length > 0) {
-      params.emit("sources", { sources });
+    finishStep(analyzeStep, "질문 분석 완료");
+    finishStep(lastStepGoogle);
+
+    if (sources.length > 0 && !emittedSourcesInStep) {
+      params.emit("sources", { sources: [...sources] });
     }
 
     if (functionCalls.length === 0) break;
@@ -203,11 +322,12 @@ export async function runAgentTurn(params: {
         const step: AgentStep = {
           id: stepId,
           tool: "search_naver",
-          label: `네이버 검색 — "${query}"`,
+          label: "네이버 검색",
+          queries: query.trim() ? [query.trim()] : undefined,
           status: "running",
         };
         steps.push(step);
-        params.emit("step", step);
+        params.emit("step", { ...step });
 
         const res = await searchNaver({
           query,
@@ -215,33 +335,38 @@ export async function runAgentTurn(params: {
           limit: typeof call.args.limit === "number" ? call.args.limit : undefined,
         });
         step.status = res.ok ? "done" : "skipped";
+        step.detail = res.ok ? `${res.items.length}건 확인` : res.note;
         params.emit("step", { ...step });
-        appendUniqueSources(sources, res.sources);
-        if (res.sources.length > 0) params.emit("sources", { sources });
+        if (appendUniqueSources(sources, res.sources) > 0) {
+          params.emit("sources", { sources: [...sources] });
+        }
         responseParts.push({ functionResponse: { name: call.name, response: res } });
       } else if (call.name === "lookup_place") {
         const query = String(call.args.query ?? "");
         const step: AgentStep = {
           id: stepId,
           tool: "lookup_place",
-          label: `Google Places 확인 — "${query}"`,
+          label: "Google Places 검증",
+          queries: query.trim() ? [query.trim()] : undefined,
           status: "running",
         };
         steps.push(step);
-        params.emit("step", step);
+        params.emit("step", { ...step });
 
         const res = await lookupPlace({
           query,
           region: typeof call.args.region === "string" ? call.args.region : undefined,
         });
         step.status = res.ok ? "done" : "skipped";
+        step.detail = res.place ? res.place.name : res.note;
         params.emit("step", { ...step });
         if (res.place) {
           places.push(res.place);
-          params.emit("places", { places });
+          params.emit("places", { places: [...places] });
         }
-        appendUniqueSources(sources, res.sources);
-        if (res.sources.length > 0) params.emit("sources", { sources });
+        if (appendUniqueSources(sources, res.sources) > 0) {
+          params.emit("sources", { sources: [...sources] });
+        }
         responseParts.push({ functionResponse: { name: call.name, response: res } });
       } else if (call.name === "ask_user_clarification") {
         const options = Array.isArray(call.args.options)
@@ -275,6 +400,15 @@ export async function runAgentTurn(params: {
 
     if (shouldStop || responseParts.length === 0 || params.signal?.aborted) break;
     contents.push({ role: "user", parts: responseParts });
+  }
+
+  for (const s of steps) {
+    if (s.status === "running") {
+      s.status = params.signal?.aborted ? "skipped" : "done";
+      if (s.tool === "analyze" && s.status === "done") {
+        s.label = "질문 분석 완료";
+      }
+    }
   }
 
   const content =

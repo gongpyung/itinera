@@ -49,15 +49,20 @@ export function parseSseBuffer(buffer: string): { events: SseEvent[]; rest: stri
   return { events, rest };
 }
 
-function upsertStep(steps: AgentStep[] | undefined, incoming: AgentStep): AgentStep[] {
-  const list = steps ? [...steps] : [];
-  const idx = list.findIndex((s) => s.id === incoming.id);
+export function upsertStep(steps: AgentStep[] | undefined, incoming: AgentStep): AgentStep[] {
+  const base =
+    incoming.id !== "client-analyze" && steps
+      ? steps.filter((s) => s.id !== "client-analyze")
+      : steps
+        ? [...steps]
+        : [];
+  const idx = base.findIndex((s) => s.id === incoming.id);
   if (idx >= 0) {
-    list[idx] = incoming;
+    base[idx] = incoming;
   } else {
-    list.push(incoming);
+    base.push(incoming);
   }
-  return list;
+  return base;
 }
 
 function hasAssistantContent(msg: ChatMessage): boolean {
@@ -209,6 +214,14 @@ export function useAgentChat({
         id: assistantId,
         role: "assistant",
         content: "",
+        steps: [
+          {
+            id: "client-analyze",
+            tool: "analyze",
+            label: "질문을 분석하고 있어요",
+            status: "running",
+          },
+        ],
         createdAt: now,
       };
 
@@ -284,7 +297,15 @@ export function useAgentChat({
             case "delta": {
               if (typeof payload.text === "string" && payload.text) {
                 const delta = payload.text;
-                patchAssistant((m) => ({ ...m, content: `${m.content}${delta}` }));
+                patchAssistant((m) => ({
+                  ...m,
+                  steps: m.steps?.map((s) =>
+                    s.id === "client-analyze" && s.status === "running"
+                      ? { ...s, label: "질문 분석 완료", status: "done" as const }
+                      : s,
+                  ),
+                  content: `${m.content}${delta}`,
+                }));
               }
               break;
             }
@@ -345,6 +366,18 @@ export function useAgentChat({
             }
             case "done": {
               doneReceived = true;
+              patchAssistant((m) =>
+                m.steps?.some((s) => s.id === "client-analyze" && s.status === "running")
+                  ? {
+                      ...m,
+                      steps: m.steps.map((s) =>
+                        s.id === "client-analyze" && s.status === "running"
+                          ? { ...s, label: "질문 분석 완료", status: "done" as const }
+                          : s,
+                      ),
+                    }
+                  : m,
+              );
               const finalId =
                 typeof payload.messageId === "string" && payload.messageId
                   ? payload.messageId
@@ -499,6 +532,11 @@ export function useAgentChat({
     }
   }, [isEditor, tripId]);
 
+  const stopStreaming = useCallback(() => {
+    if (!tripId) return;
+    controllersRef.current.get(tripId)?.abort();
+  }, [tripId]);
+
   const messages = tripId ? (messagesByTrip[tripId] ?? []) : [];
   const loading = tripId ? Boolean(loadingByTrip[tripId]) : false;
   const streamingMessageId = tripId ? (streamingMsgIdByTrip[tripId] ?? null) : null;
@@ -512,6 +550,7 @@ export function useAgentChat({
     streamingMessageId,
     error,
     sendMessage,
+    stopStreaming,
     dismissProposal,
     markProposalApplied,
     clear,
