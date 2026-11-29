@@ -13,9 +13,9 @@ export function stripHtml(input: string): string {
 }
 
 const NAVER_ENDPOINTS = {
-  blog: "https://openapi.naver.com/v1/search/blog.json",
-  cafe: "https://openapi.naver.com/v1/search/cafearticle.json",
-  web: "https://openapi.naver.com/v1/search/webkr.json",
+  blog: "https://naverapihub.apigw.ntruss.com/search/v1/blog",
+  cafe: "https://naverapihub.apigw.ntruss.com/search/v1/cafearticle",
+  web: "https://naverapihub.apigw.ntruss.com/search/v1/webkr",
 } as const;
 
 async function fetchJson<T>(
@@ -68,8 +68,8 @@ export async function searchNaver(
     url.toString(),
     {
       headers: {
-        "X-Naver-Client-Id": clientId,
-        "X-Naver-Client-Secret": clientSecret,
+        "X-NCP-APIGW-API-KEY-ID": clientId,
+        "X-NCP-APIGW-API-KEY": clientSecret,
       },
     },
     "네이버 검색",
