@@ -325,6 +325,42 @@ describe("Gemini 4 Hydrogen agent loop", () => {
     expect(capturedSignal?.aborted).toBe(true);
     expect(generateContentStream).toHaveBeenCalledTimes(1);
   });
+
+  it("enables includeServerSideToolInvocations and ignores thought parts in delta/content", async () => {
+    let capturedConfig: any;
+    const events: Array<{ event: string; data: any }> = [];
+    const generateContentStream = vi.fn(async (req: any) => {
+      capturedConfig = req.config;
+      return fakeStream([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { text: "내부 생각", thought: true },
+                  { text: "오도리 공원을 추천합니다." },
+                ],
+              },
+            },
+          ],
+        },
+      ]);
+    });
+
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      turns: [{ role: "user", content: "추천" }],
+      emit: (event, data) => events.push({ event, data }),
+      client: { models: { generateContentStream } },
+    });
+
+    expect(capturedConfig?.toolConfig).toEqual({ includeServerSideToolInvocations: true });
+    expect(result.content).toBe("오도리 공원을 추천합니다.");
+    expect(events.filter((e) => e.event === "delta").map((e) => e.data.text)).toEqual([
+      "오도리 공원을 추천합니다.",
+    ]);
+  });
 });
 
 describe("POST /api/chat route guards and SSE streaming", () => {

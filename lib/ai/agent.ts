@@ -139,6 +139,7 @@ export async function runAgentTurn(params: {
         config: {
           systemInstruction,
           tools: buildGeminiTools(),
+          toolConfig: { includeServerSideToolInvocations: true },
           temperature: 0.4,
           maxOutputTokens: 8192,
           abortSignal: stepSignal.signal,
@@ -166,7 +167,7 @@ export async function runAgentTurn(params: {
         const parts = candidate?.content?.parts ?? [];
         for (const part of parts) {
           modelParts.push(part);
-          if (typeof part?.text === "string" && part.text) {
+          if (!part?.thought && typeof part?.text === "string" && part.text) {
             fullText += part.text;
             params.emit("delta", { text: part.text });
           }
