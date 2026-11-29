@@ -100,3 +100,14 @@ The approved elevated shadow is a three-layer stack based on Ink opacity. If ano
 - Keep Itinera zero-dependency unless the user explicitly changes the architecture.
 - Keep trip data backward-compatible. Do not require new fields in `config/trip.config.js` or `data/itinerary.js`.
 - Preserve day filters, category filters, stop selection/hash links, visited state, Google Maps links/iframes, mobile inline maps, service worker registration, and print output.
+
+## 8. Multi-Trip, Auth & Pickle-Style AI Panel Extensions (v2)
+
+- **Top Utility Bar:** Single-row white bar (`#ffffff`, bottom `1px solid #dddddd` Hairline) above the hero header holding trip switcher pills, `+ 새 여행`, trip tools (`편집`, `복제`, `삭제`, `공유`, `내보내기`, `불러오기`), `🔒 편집 모드` / `🔓 편집 중`, and `AI 채팅` toggle. Never overlay utility buttons on top of the destination photo.
+- **Modals & Toast:** White `#ffffff` surface, `14px` radius, three-layer Ink shadow stack (`rgba(34, 34, 34, ...)`), `1px solid #dddddd` footer divider, `Escape` and backdrop dismiss.
+- **Right AI Agent Panel (`≥1280px` docked `400px` wide; `<1280px` slide-over drawer + `46px` FAB):**
+  - **Live Activity Feed:** Collapsible timeline inside `#f7f7f7` Soft Cloud card showing running (`#ff385c` pulse dot), done (`#008a05` check), and skipped (`#717171`) search steps.
+  - **Place & Source Cards:** White `#ffffff` cards with `1px solid #dddddd` border showing verified rating/hours/address and source chips (`Naver`, `Google`, `Places`).
+  - **HITL Clarification Card:** Interactive option pills (`44px` min tap target, `#fff0f3` hover/selected Blush) plus optional inline text input.
+  - **HITL Approval Proposal Card:** Lists `+ 추가` (`#008a05`), `~ 수정` (`#b35c00`), `- 삭제` (`#e00b41`), `↕ 이동` badges with primary Rausch `#ff385c` `[일정에 적용하기]` CTA and ghost `[건너뛰기]`. Applied state renders `✓ 일정에 반영됨 · [되돌리기]` and briefly highlights touched itinerary rows in Blush `#fff0f3`.
+- **Breakpoints:** Desktop `≥1280px` (docked AI panel pushes `.app-shell`), Tablet `721px–1279px` (stacked map + AI drawer), Mobile `≤720px` (inline stop map + full-height AI drawer).

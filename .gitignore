@@ -1,4 +1,15 @@
+node_modules/
+.next/
+out/
+build/
 .DS_Store
+*.log
 .omx/
+.superpowers/
 graphify-out/
 docs/
+.env
+.env.local
+.env.*.local
+tsconfig.tsbuildinfo
+.vercel
