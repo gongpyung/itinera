@@ -199,6 +199,10 @@ export function useTrips() {
     });
   }, [withBusy]);
 
+  const markUnauthorized = useCallback(() => {
+    setIsEditor(false);
+  }, []);
+
   const createTrip = useCallback(
     async (values: TripFormValues): Promise<Trip> =>
       withBusy(async () => {
@@ -493,6 +497,7 @@ export function useTrips() {
     refreshTrips,
     unlock,
     lock,
+    markUnauthorized,
     createTrip,
     updateTripMeta,
     duplicateTrip,

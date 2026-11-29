@@ -52,6 +52,21 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const wasOpenRef = useRef(open);
+
+  useEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!open || wasOpen) return;
+
+    if (inputRef.current && !inputRef.current.disabled) {
+      inputRef.current.focus();
+    } else {
+      panelRef.current?.focus();
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -88,6 +103,8 @@ export function ChatPanel({
       ) : null}
 
       <aside
+        ref={panelRef}
+        tabIndex={-1}
         className={`chat-panel${open ? " is-open" : ""}`}
         aria-label="AI 여행 어시스턴트"
         aria-hidden={!open}
@@ -212,6 +229,7 @@ export function ChatPanel({
 
         <form className="chat-panel__form" onSubmit={handleSubmit}>
           <textarea
+            ref={inputRef}
             className="chat-panel__input"
             rows={1}
             placeholder="장소 조사나 일정 수정을 요청해 보세요..."

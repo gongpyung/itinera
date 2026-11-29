@@ -75,20 +75,23 @@ function hasAssistantContent(msg: ChatMessage): boolean {
 export function useAgentChat({
   tripId,
   isEditor,
+  onUnauthorized,
 }: {
   tripId: string;
   isEditor: boolean;
+  onUnauthorized?: () => void;
 }) {
   const [messagesByTrip, setMessagesByTrip] = useState<Record<string, ChatMessage[]>>({});
   const [loadingByTrip, setLoadingByTrip] = useState<Record<string, boolean>>({});
   const [streamingMsgIdByTrip, setStreamingMsgIdByTrip] = useState<Record<string, string | null>>({});
   const [errorByTrip, setErrorByTrip] = useState<Record<string, string>>({});
 
-  const requestTripIdRef = useRef<string | null>(null);
   const loadedTripsRef = useRef<Set<string>>(new Set());
   const controllersRef = useRef<Map<string, AbortController>>(new Map());
   const streamingRef = useRef<Record<string, string | null>>({});
   streamingRef.current = streamingMsgIdByTrip;
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  onUnauthorizedRef.current = onUnauthorized;
 
   useEffect(() => {
     if (isEditor) return;
@@ -97,7 +100,6 @@ export function useAgentChat({
     }
     controllersRef.current.clear();
     loadedTripsRef.current.clear();
-    requestTripIdRef.current = null;
     setMessagesByTrip({});
     setLoadingByTrip({});
     setStreamingMsgIdByTrip({});
@@ -118,6 +120,9 @@ export function useAgentChat({
           | { messages?: ChatMessage[]; error?: string }
           | null;
         if (!res.ok) {
+          if (res.status === 401) {
+            onUnauthorizedRef.current?.();
+          }
           throw new Error(data?.error || "대화 내역을 불러오지 못했습니다.");
         }
         return data?.messages ?? [];
@@ -158,7 +163,6 @@ export function useAgentChat({
       if (streamingRef.current[tripId]) return;
 
       const targetTripId = tripId;
-      requestTripIdRef.current = targetTripId;
       const now = new Date().toISOString();
       const userMsg: ChatMessage = {
         id: newId("msg"),
@@ -217,6 +221,9 @@ export function useAgentChat({
         });
 
         if (!res.ok) {
+          if (res.status === 401) {
+            onUnauthorizedRef.current?.();
+          }
           const data = (await res.json().catch(() => null)) as { error?: string } | null;
           throw new Error(data?.error || "AI 에이전트 요청을 처리하지 못했습니다.");
         }
@@ -377,9 +384,6 @@ export function useAgentChat({
         if (controllersRef.current.get(targetTripId) === controller) {
           controllersRef.current.delete(targetTripId);
         }
-        if (requestTripIdRef.current === targetTripId) {
-          requestTripIdRef.current = null;
-        }
         setStreamingMsgIdByTrip((prev) => ({ ...prev, [targetTripId]: null }));
       }
     },
@@ -396,6 +400,9 @@ export function useAgentChat({
         body: JSON.stringify({ messageId, status: "dismissed" }),
       });
       if (!res.ok) {
+        if (res.status === 401) {
+          onUnauthorizedRef.current?.();
+        }
         const data = (await res.json().catch(() => null)) as { error?: string } | null;
         const message = data?.error || "제안 상태를 변경하지 못했습니다.";
         setErrorByTrip((prev) => ({ ...prev, [targetTripId]: message }));
@@ -433,6 +440,9 @@ export function useAgentChat({
       method: "DELETE",
     });
     if (!res.ok) {
+      if (res.status === 401) {
+        onUnauthorizedRef.current?.();
+      }
       const data = (await res.json().catch(() => null)) as { error?: string } | null;
       const message = data?.error || "대화 내역을 비우지 못했습니다.";
       setErrorByTrip((prev) => ({ ...prev, [targetTripId]: message }));

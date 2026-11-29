@@ -60,6 +60,7 @@ export default function HomePage() {
     refreshTrips,
     unlock,
     lock,
+    markUnauthorized,
     createTrip,
     updateTripMeta,
     duplicateTrip,
@@ -70,11 +71,6 @@ export default function HomePage() {
     getVisited,
     toggleVisited,
   } = useTrips();
-
-  const chat = useAgentChat({
-    tripId: activeTrip?.id ?? "",
-    isEditor,
-  });
 
   const [activeDay, setActiveDay] = useState("all");
   const [activeCategories, setActiveCategories] = useState<Set<string>>(() => new Set());
@@ -115,6 +111,25 @@ export default function HomePage() {
     },
     [],
   );
+
+  const handleChatUnauthorized = useCallback(() => {
+    markUnauthorized();
+    showToast("편집 세션이 만료되었습니다. 다시 잠금 해제해 주세요.");
+  }, [markUnauthorized, showToast]);
+
+  const chat = useAgentChat({
+    tripId: activeTrip?.id ?? "",
+    isEditor,
+    onUnauthorized: handleChatUnauthorized,
+  });
+
+  const effectiveChatOpen = chatOpen && isEditor;
+
+  useEffect(() => {
+    if (!isEditor) {
+      setChatOpen(false);
+    }
+  }, [isEditor]);
 
   const flashStops = useCallback((stopIds: string[]) => {
     if (stopIds.length === 0) return;
@@ -355,6 +370,7 @@ export default function HomePage() {
   function requestDeleteTrip() {
     if (!activeTrip || trips.length <= 1) return;
     const targetTrip = activeTrip;
+    setTripDialog((prev) => ({ ...prev, open: false }));
     setConfirmState({
       title: "여행 삭제",
       message: `‘${targetTrip.title}’ 여행을 삭제할까요? 일정과 AI 대화 내역이 함께 삭제됩니다.`,
@@ -525,6 +541,7 @@ export default function HomePage() {
   function requestDeleteStop() {
     if (!activeTrip || !stopDialog.open || stopDialog.mode !== "edit") return;
     const { dayId, stop } = stopDialog;
+    setStopDialog({ open: false });
     setConfirmState({
       title: "장소 삭제",
       message: `‘${stop.name}’ 장소를 일정에서 삭제할까요?`,
@@ -642,12 +659,12 @@ export default function HomePage() {
 
   return (
     <>
-      <div className={`app-shell${chatOpen ? " chat-open" : ""}`}>
+      <div className={`app-shell${effectiveChatOpen ? " chat-open" : ""}`}>
         <TopUtilityBar
           trips={trips}
           activeTripId={activeTrip.id}
           isEditor={isEditor}
-          chatOpen={chatOpen}
+          chatOpen={effectiveChatOpen}
           canDelete={trips.length > 1}
           busy={busy}
           onSelectTrip={handleSelectTrip}
@@ -756,7 +773,7 @@ export default function HomePage() {
       </div>
 
       <ChatPanel
-        open={chatOpen && isEditor}
+        open={effectiveChatOpen}
         trip={activeTrip}
         messages={chat.messages}
         loading={chat.loading}
