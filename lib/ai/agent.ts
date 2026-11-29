@@ -1,0 +1,241 @@
+import { GoogleGenAI } from "@google/genai";
+import { newId } from "../ids";
+import { normalizeOps } from "../ops";
+import type {
+  AgentStep,
+  ClarificationRequest,
+  PatchProposal,
+  PlaceCard,
+  SourceRef,
+  Trip,
+} from "../types";
+import { buildSystemPrompt } from "./prompt";
+import { buildGeminiTools, lookupPlace, searchNaver } from "./tools";
+
+export type AgentEmitter = (event: string, data: unknown) => void;
+
+export type AgentTurnResult = {
+  messageId: string;
+  content: string;
+  steps: AgentStep[];
+  sources: SourceRef[];
+  places: PlaceCard[];
+  clarification?: ClarificationRequest;
+  proposal?: PatchProposal;
+  warnings: string[];
+};
+
+type StreamClient = {
+  models: {
+    generateContentStream: (req: any) => Promise<AsyncIterable<any>>;
+  };
+};
+
+const MAX_STEPS = 5;
+const TIMEOUT_MS = 50_000;
+
+export function normalizeTurns(turns: Array<{ role: "user" | "assistant"; content: string }>) {
+  const firstUser = turns.findIndex((t) => t.role === "user");
+  if (firstUser < 0) return [];
+  const merged: Array<{ role: "user" | "assistant"; content: string }> = [];
+  for (const turn of turns.slice(firstUser)) {
+    const prev = merged[merged.length - 1];
+    if (prev && prev.role === turn.role) {
+      prev.content = `${prev.content}\n${turn.content}`;
+    } else {
+      merged.push({ role: turn.role, content: turn.content });
+    }
+  }
+  return merged;
+}
+
+function appendUniqueSources(target: SourceRef[], incoming: SourceRef[]) {
+  for (const src of incoming) {
+    if (!target.some((existing) => existing.url === src.url)) {
+      target.push(src);
+    }
+  }
+}
+
+export async function runAgentTurn(params: {
+  apiKey: string;
+  model?: string;
+  trip: Trip;
+  turns: Array<{ role: "user" | "assistant"; content: string }>;
+  emit: AgentEmitter;
+  client?: StreamClient;
+}): Promise<AgentTurnResult> {
+  const ai = params.client ?? new GoogleGenAI({ apiKey: params.apiKey });
+  const model = params.model?.trim() || process.env.GEMINI_MODEL?.trim() || "gemini-4-hydrogen";
+  const systemInstruction = buildSystemPrompt(params.trip, {
+    naver: Boolean(process.env.NAVER_CLIENT_ID?.trim() && process.env.NAVER_CLIENT_SECRET?.trim()),
+    places: Boolean(process.env.GOOGLE_PLACES_API_KEY?.trim()),
+  });
+
+  const messageId = newId("msg");
+  const steps: AgentStep[] = [];
+  const sources: SourceRef[] = [];
+  const places: PlaceCard[] = [];
+  const warnings: string[] = [];
+  let clarification: ClarificationRequest | undefined;
+  let proposal: PatchProposal | undefined;
+  let fullText = "";
+
+  const contents: any[] = normalizeTurns(params.turns).map((t) => ({
+    role: t.role === "assistant" ? "model" : "user",
+    parts: [{ text: t.content }],
+  }));
+
+  const deadline = Date.now() + TIMEOUT_MS;
+
+  for (let stepIdx = 0; stepIdx < MAX_STEPS; stepIdx += 1) {
+    if (Date.now() > deadline) {
+      warnings.push("조사 시간이 제한을 넘어 현재까지 수집한 내용으로 답변했습니다.");
+      break;
+    }
+
+    const stream = await ai.models.generateContentStream({
+      model,
+      contents,
+      config: {
+        systemInstruction,
+        tools: buildGeminiTools(),
+        temperature: 0.4,
+        maxOutputTokens: 8192,
+      },
+    });
+
+    const modelParts: any[] = [];
+    const functionCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
+
+    for await (const chunk of stream) {
+      const candidate = chunk?.candidates?.[0];
+      const gChunks = candidate?.groundingMetadata?.groundingChunks;
+      if (Array.isArray(gChunks)) {
+        const groundingSources: SourceRef[] = [];
+        for (const gc of gChunks) {
+          if (gc?.web?.uri) {
+            groundingSources.push({
+              provider: "google",
+              title: gc.web.title || gc.web.uri,
+              url: gc.web.uri,
+            });
+          }
+        }
+        appendUniqueSources(sources, groundingSources);
+      }
+
+      const parts = candidate?.content?.parts ?? [];
+      for (const part of parts) {
+        modelParts.push(part);
+        if (typeof part?.text === "string" && part.text) {
+          fullText += part.text;
+          params.emit("delta", { text: part.text });
+        }
+        if (part?.functionCall?.name) {
+          functionCalls.push({
+            name: part.functionCall.name,
+            args: (part.functionCall.args ?? {}) as Record<string, unknown>,
+          });
+        }
+      }
+    }
+
+    if (sources.length > 0) {
+      params.emit("sources", { sources });
+    }
+
+    if (functionCalls.length === 0) break;
+
+    contents.push({ role: "model", parts: modelParts });
+    const responseParts: any[] = [];
+    let shouldStop = false;
+
+    for (const call of functionCalls) {
+      const stepId = newId("step");
+      if (call.name === "search_naver") {
+        const query = String(call.args.query ?? "");
+        const step: AgentStep = {
+          id: stepId,
+          tool: "search_naver",
+          label: `네이버 검색 — "${query}"`,
+          status: "running",
+        };
+        steps.push(step);
+        params.emit("step", step);
+
+        const res = await searchNaver({
+          query,
+          target: call.args.target as any,
+          limit: typeof call.args.limit === "number" ? call.args.limit : undefined,
+        });
+        step.status = res.ok ? "done" : "skipped";
+        params.emit("step", { ...step });
+        appendUniqueSources(sources, res.sources);
+        if (res.sources.length > 0) params.emit("sources", { sources });
+        responseParts.push({ functionResponse: { name: call.name, response: res } });
+      } else if (call.name === "lookup_place") {
+        const query = String(call.args.query ?? "");
+        const step: AgentStep = {
+          id: stepId,
+          tool: "lookup_place",
+          label: `Google Places 확인 — "${query}"`,
+          status: "running",
+        };
+        steps.push(step);
+        params.emit("step", step);
+
+        const res = await lookupPlace({
+          query,
+          region: typeof call.args.region === "string" ? call.args.region : undefined,
+        });
+        step.status = res.ok ? "done" : "skipped";
+        params.emit("step", { ...step });
+        if (res.place) {
+          places.push(res.place);
+          params.emit("places", { places });
+        }
+        appendUniqueSources(sources, res.sources);
+        if (res.sources.length > 0) params.emit("sources", { sources });
+        responseParts.push({ functionResponse: { name: call.name, response: res } });
+      } else if (call.name === "ask_user_clarification") {
+        const options = Array.isArray(call.args.options)
+          ? call.args.options.map((o) => String(o)).filter(Boolean).slice(0, 4)
+          : [];
+        clarification = {
+          question: String(call.args.question || "추가 조건을 알려 주세요."),
+          context: typeof call.args.context === "string" ? call.args.context : undefined,
+          options,
+          allowFreeText: call.args.allowFreeText !== false,
+        };
+        params.emit("clarification", { messageId, clarification });
+        shouldStop = true;
+      } else if (call.name === "propose_itinerary_patch") {
+        const { ops, dropped } = normalizeOps(call.args.ops, params.trip);
+        warnings.push(...dropped);
+        if (ops.length > 0) {
+          proposal = {
+            id: newId("prop"),
+            summary: String(call.args.summary || "일정 변경 제안"),
+            ops,
+            status: "pending",
+          };
+          params.emit("proposal", { messageId, proposal, warnings });
+        } else if (dropped.length > 0) {
+          warnings.push("적용 가능한 변경 항목이 없어 제안 카드를 만들지 않았습니다.");
+        }
+        shouldStop = true;
+      }
+    }
+
+    if (shouldStop || responseParts.length === 0) break;
+    contents.push({ role: "user", parts: responseParts });
+  }
+
+  const content =
+    fullText.trim() ||
+    clarification?.question ||
+    (proposal ? proposal.summary : "조사를 마쳤습니다. 아래 내용을 확인해 주세요.");
+
+  return { messageId, content, steps, sources, places, clarification, proposal, warnings };
+}
