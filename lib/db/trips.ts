@@ -345,7 +345,8 @@ export function createTripsRepo(db: SupabaseClient) {
 
       if (error) throw error;
       if (!data) throw new ConflictError();
-      await db.from("trip_revisions").delete().eq("id", rev.id);
+      const { error: revDeleteErr } = await db.from("trip_revisions").delete().eq("id", rev.id);
+      if (revDeleteErr) throw revDeleteErr;
       return { trip: rowToTrip(data as TripRow), label: rev.label as string };
     },
 

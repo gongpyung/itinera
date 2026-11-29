@@ -71,13 +71,15 @@ export function createChatRepo(db: SupabaseClient) {
         .eq("id", messageId)
         .eq("trip_id", tripId)
         .maybeSingle();
-      if (error || !data?.proposal) return;
+      if (error) throw error;
+      if (!data?.proposal) return;
       const nextProposal = { ...(data.proposal as PatchProposal), status };
-      await db
+      const { error: updateErr } = await db
         .from("chat_messages")
         .update({ proposal: nextProposal })
         .eq("id", messageId)
         .eq("trip_id", tripId);
+      if (updateErr) throw updateErr;
     },
 
     async clearMessages(tripId: string): Promise<void> {

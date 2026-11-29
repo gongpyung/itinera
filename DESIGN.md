@@ -1,6 +1,6 @@
 # Itinera Design System
 
-This is the source of truth for Itinera UI work. The system is Airbnb-inspired, not an Airbnb clone: do not use Airbnb logos, wordmarks, proprietary font files, trademarked assets, or brand copy. Adapt the product principles to this static travel planner.
+This is the source of truth for Itinera UI work. The system is Airbnb-inspired, not an Airbnb clone: do not use Airbnb logos, wordmarks, proprietary font files, trademarked assets, or brand copy. Adapt the product principles to this Next.js 15, Supabase, and Gemini AI multi-trip travel planner.
 
 ## 1. Atmosphere & Identity
 
@@ -97,9 +97,9 @@ The approved elevated shadow is a three-layer stack based on Ink opacity. If ano
 
 - Read this file before changing UI, DOM structure, CSS, visual copy, manifest colors, or print styles.
 - Update this file before adding a new token, component, state, breakpoint, or motion pattern.
-- Keep Itinera zero-dependency unless the user explicitly changes the architecture.
-- Keep trip data backward-compatible. Do not require new fields in `config/trip.config.js` or `data/itinerary.js`.
-- Preserve day filters, category filters, stop selection/hash links, visited state, Google Maps links/iframes, mobile inline maps, service worker registration, and print output.
+- Stack is Next.js 15 App Router, TypeScript, Supabase Postgres, and `@google/genai` with pure CSS (`app/globals.css`, `app/styles/*.css`). Do not add UI component libraries, Tailwind, CSS frameworks, or icon packages unless the user explicitly changes the architecture.
+- Keep trip data backward-compatible across imports and stored revisions (`coerceTrip` / `Trip` schema), keeping `airbnb` as the default theme and preserving the 6 legacy theme presets.
+- Preserve day filters, category filters, stop selection/deep links, visited state, Google Maps links/iframes, mobile inline maps, and print output.
 
 ## 8. Multi-Trip, Auth & Pickle-Style AI Panel Extensions (v2)
 
@@ -110,4 +110,4 @@ The approved elevated shadow is a three-layer stack based on Ink opacity. If ano
   - **Place & Source Cards:** White `#ffffff` cards with `1px solid #dddddd` border showing verified rating/hours/address and source chips (`Naver`, `Google`, `Places`).
   - **HITL Clarification Card:** Interactive option pills (`44px` min tap target, `#fff0f3` hover/selected Blush) plus optional inline text input.
   - **HITL Approval Proposal Card:** Lists `+ 추가` (`#008a05`), `~ 수정` (`#b35c00`), `- 삭제` (`#e00b41`), `↕ 이동` badges with primary Rausch `#ff385c` `[일정에 적용하기]` CTA and ghost `[건너뛰기]`. Applied state renders `✓ 일정에 반영됨 · [되돌리기]` and briefly highlights touched itinerary rows in Blush `#fff0f3`.
-- **Breakpoints:** Desktop `≥1280px` (docked AI panel pushes `.app-shell`), Tablet `721px–1279px` (stacked map + AI drawer), Mobile `≤720px` (inline stop map + full-height AI drawer).
+- **Breakpoints:** Desktop `≥1280px` (docked AI panel pushes `.app-shell`; `1280px–1460px` narrows map column and wraps utility bar when chat is open), Narrow Desktop `1181px–1279px` (3-column planner + slide-over AI drawer), Tablet `721px–1180px` (stacked `.map-panel` above `.itinerary` per `app/styles/responsive.css` + slide-over AI drawer; utility bar wraps `≤1024px`), Mobile `≤720px` (inline stop map + full-width AI drawer; `≤430px` compact scaling).

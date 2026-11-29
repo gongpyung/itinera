@@ -72,6 +72,40 @@ function hasAssistantContent(msg: ChatMessage): boolean {
   );
 }
 
+/** Error thrown when a chat mutation receives HTTP 401 after notifying onUnauthorized. */
+export class ChatUnauthorizedError extends Error {}
+
+/** Marks any running steps on assistantId as skipped and drops empty assistant placeholders. */
+export function finalizePendingSteps(messages: ChatMessage[], assistantId: string): ChatMessage[] {
+  return messages
+    .map((m) => {
+      if (m.id !== assistantId || !m.steps?.some((s) => s.status === "running")) {
+        return m;
+      }
+      return {
+        ...m,
+        steps: m.steps.map((s) =>
+          s.status === "running" ? { ...s, status: "skipped" as const } : s,
+        ),
+      };
+    })
+    .filter((m) => m.id !== assistantId || hasAssistantContent(m));
+}
+
+async function readChatActionError(
+  res: Response,
+  fallback: string,
+  onUnauthorized?: () => void,
+): Promise<Error> {
+  const data = (await res.json().catch(() => null)) as { error?: string } | null;
+  const message = data?.error || fallback;
+  if (res.status === 401) {
+    onUnauthorized?.();
+    return new ChatUnauthorizedError(message);
+  }
+  return new Error(message);
+}
+
 export function useAgentChat({
   tripId,
   isEditor,
@@ -199,15 +233,13 @@ export function useAgentChat({
         });
       };
 
-      const dropEmptyPlaceholder = () => {
+      const finalizeAssistantMessage = () => {
         setMessagesByTrip((prev) => {
           const list = prev[targetTripId];
           if (!list) return prev;
           return {
             ...prev,
-            [targetTripId]: list.filter(
-              (m) => m.id !== assistantId || hasAssistantContent(m),
-            ),
+            [targetTripId]: finalizePendingSteps(list, assistantId),
           };
         });
       };
@@ -221,11 +253,11 @@ export function useAgentChat({
         });
 
         if (!res.ok) {
-          if (res.status === 401) {
-            onUnauthorizedRef.current?.();
-          }
-          const data = (await res.json().catch(() => null)) as { error?: string } | null;
-          throw new Error(data?.error || "AI 에이전트 요청을 처리하지 못했습니다.");
+          throw await readChatActionError(
+            res,
+            "AI 에이전트 요청을 처리하지 못했습니다.",
+            onUnauthorizedRef.current,
+          );
         }
 
         if (!res.body) {
@@ -235,6 +267,7 @@ export function useAgentChat({
         const reader = res.body.getReader();
         const decoder = new TextDecoder("utf-8");
         let buffer = "";
+        let doneReceived = false;
 
         const handleSseEvent = ({ event, data }: SseEvent) => {
           if (!data || typeof data !== "object") return;
@@ -311,6 +344,7 @@ export function useAgentChat({
               break;
             }
             case "done": {
+              doneReceived = true;
               const finalId =
                 typeof payload.messageId === "string" && payload.messageId
                   ? payload.messageId
@@ -334,7 +368,7 @@ export function useAgentChat({
                   ? payload.message
                   : "AI 에이전트 요청 중 오류가 발생했습니다.";
               setErrorByTrip((prev) => ({ ...prev, [targetTripId]: message }));
-              dropEmptyPlaceholder();
+              finalizeAssistantMessage();
               break;
             }
           }
@@ -359,6 +393,10 @@ export function useAgentChat({
           }
         }
 
+        if (!doneReceived) {
+          finalizeAssistantMessage();
+        }
+
         // Fill fallback summary if backend ended without text delta (matches server fallback).
         setMessagesByTrip((prev) => ({
           ...prev,
@@ -370,11 +408,10 @@ export function useAgentChat({
           }),
         }));
       } catch (err) {
+        finalizeAssistantMessage();
         if ((err as { name?: string })?.name === "AbortError") {
-          dropEmptyPlaceholder();
           return;
         }
-        dropEmptyPlaceholder();
         setErrorByTrip((prev) => ({
           ...prev,
           [targetTripId]:
@@ -394,28 +431,33 @@ export function useAgentChat({
     async (messageId: string) => {
       if (!isEditor || !tripId) return;
       const targetTripId = tripId;
-      const res = await fetch(`/api/trips/${encodeURIComponent(targetTripId)}/chat`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messageId, status: "dismissed" }),
-      });
-      if (!res.ok) {
-        if (res.status === 401) {
-          onUnauthorizedRef.current?.();
+      try {
+        const res = await fetch(`/api/trips/${encodeURIComponent(targetTripId)}/chat`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messageId, status: "dismissed" }),
+        });
+        if (!res.ok) {
+          throw await readChatActionError(
+            res,
+            "제안 상태를 변경하지 못했습니다.",
+            onUnauthorizedRef.current,
+          );
         }
-        const data = (await res.json().catch(() => null)) as { error?: string } | null;
-        const message = data?.error || "제안 상태를 변경하지 못했습니다.";
+        setMessagesByTrip((prev) => ({
+          ...prev,
+          [targetTripId]: (prev[targetTripId] ?? []).map((m) =>
+            m.id === messageId && m.proposal
+              ? { ...m, proposal: { ...m.proposal, status: "dismissed" } }
+              : m,
+          ),
+        }));
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "제안 상태를 변경하지 못했습니다.";
         setErrorByTrip((prev) => ({ ...prev, [targetTripId]: message }));
-        throw new Error(message);
+        throw err instanceof Error ? err : new Error(message);
       }
-      setMessagesByTrip((prev) => ({
-        ...prev,
-        [targetTripId]: (prev[targetTripId] ?? []).map((m) =>
-          m.id === messageId && m.proposal
-            ? { ...m, proposal: { ...m.proposal, status: "dismissed" } }
-            : m,
-        ),
-      }));
     },
     [isEditor, tripId],
   );
@@ -436,20 +478,25 @@ export function useAgentChat({
     const targetTripId = tripId;
     controllersRef.current.get(targetTripId)?.abort();
     controllersRef.current.delete(targetTripId);
-    const res = await fetch(`/api/trips/${encodeURIComponent(targetTripId)}/chat`, {
-      method: "DELETE",
-    });
-    if (!res.ok) {
-      if (res.status === 401) {
-        onUnauthorizedRef.current?.();
+    try {
+      const res = await fetch(`/api/trips/${encodeURIComponent(targetTripId)}/chat`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        throw await readChatActionError(
+          res,
+          "대화 내역을 비우지 못했습니다.",
+          onUnauthorizedRef.current,
+        );
       }
-      const data = (await res.json().catch(() => null)) as { error?: string } | null;
-      const message = data?.error || "대화 내역을 비우지 못했습니다.";
+      setMessagesByTrip((prev) => ({ ...prev, [targetTripId]: [] }));
+      setErrorByTrip((prev) => ({ ...prev, [targetTripId]: "" }));
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "대화 내역을 비우지 못했습니다.";
       setErrorByTrip((prev) => ({ ...prev, [targetTripId]: message }));
-      throw new Error(message);
+      throw err instanceof Error ? err : new Error(message);
     }
-    setMessagesByTrip((prev) => ({ ...prev, [targetTripId]: [] }));
-    setErrorByTrip((prev) => ({ ...prev, [targetTripId]: "" }));
   }, [isEditor, tripId]);
 
   const messages = tripId ? (messagesByTrip[tripId] ?? []) : [];

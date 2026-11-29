@@ -9,10 +9,7 @@ export async function GET() {
     const trips = await defaultTripsRepo().listTrips();
     return NextResponse.json({ trips });
   } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "여행 목록을 불러오지 못했습니다." },
-      { status: 500 },
-    );
+    return repoErrorResponse(error, "여행 목록을 불러오지 못했습니다.");
   }
 }
 

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { parseLocationHash } from "@/lib/format";
 import type { Trip } from "@/lib/types";
-import { parseSseBuffer } from "@/lib/useAgentChat";
+import { finalizePendingSteps, parseSseBuffer } from "@/lib/useAgentChat";
 import {
   findTouchedStopIds,
   readLocalVisited,
@@ -138,5 +138,36 @@ describe("client helpers", () => {
     writeLocalVisited("trip-1", ["d1:s1"]);
     expect(store.get(visitedLocalKey("trip-1"))).toBe('["d1:s1"]');
     expect(readLocalVisited("trip-1")).toEqual(["d1:s1"]);
+  });
+
+  it("marks running steps as skipped on error/abort and drops empty assistant placeholders", () => {
+    const withRunningSteps = finalizePendingSteps(
+      [
+        { id: "u1", role: "user", content: "질문", createdAt: "2026-11-29T00:00:00Z" },
+        {
+          id: "a1",
+          role: "assistant",
+          content: "",
+          steps: [
+            { id: "st1", tool: "search_naver", label: "네이버 검색", status: "done" },
+            { id: "st2", tool: "lookup_place", label: "장소 조회", status: "running" },
+          ],
+          createdAt: "2026-11-29T00:00:01Z",
+        },
+      ],
+      "a1",
+    );
+    expect(withRunningSteps).toHaveLength(2);
+    expect(withRunningSteps[1].steps?.map((s) => s.status)).toEqual(["done", "skipped"]);
+
+    const withEmptyAssistant = finalizePendingSteps(
+      [
+        { id: "u1", role: "user", content: "질문", createdAt: "2026-11-29T00:00:00Z" },
+        { id: "a2", role: "assistant", content: "", createdAt: "2026-11-29T00:00:01Z" },
+      ],
+      "a2",
+    );
+    expect(withEmptyAssistant).toHaveLength(1);
+    expect(withEmptyAssistant[0].id).toBe("u1");
   });
 });

@@ -57,6 +57,37 @@ function appendUniqueSources(target: SourceRef[], incoming: SourceRef[]) {
   }
 }
 
+function createStepSignal(
+  timeoutMs: number,
+  external?: AbortSignal,
+): { signal: AbortSignal; cleanup: () => void } {
+  const timeoutSignal = AbortSignal.timeout(Math.max(1, timeoutMs));
+  if (!external) {
+    return { signal: timeoutSignal, cleanup: () => {} };
+  }
+  if (typeof AbortSignal.any === "function") {
+    return { signal: AbortSignal.any([timeoutSignal, external]), cleanup: () => {} };
+  }
+  const controller = new AbortController();
+  const onTimeout = () => controller.abort(timeoutSignal.reason);
+  const onExternal = () => controller.abort(external.reason);
+  if (external.aborted) {
+    controller.abort(external.reason);
+  } else if (timeoutSignal.aborted) {
+    controller.abort(timeoutSignal.reason);
+  } else {
+    timeoutSignal.addEventListener("abort", onTimeout, { once: true });
+    external.addEventListener("abort", onExternal, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      timeoutSignal.removeEventListener("abort", onTimeout);
+      external.removeEventListener("abort", onExternal);
+    },
+  };
+}
+
 export async function runAgentTurn(params: {
   apiKey: string;
   model?: string;
@@ -64,6 +95,7 @@ export async function runAgentTurn(params: {
   turns: Array<{ role: "user" | "assistant"; content: string }>;
   emit: AgentEmitter;
   client?: StreamClient;
+  signal?: AbortSignal;
 }): Promise<AgentTurnResult> {
   const ai = params.client ?? new GoogleGenAI({ apiKey: params.apiKey });
   const model = params.model?.trim() || process.env.GEMINI_MODEL?.trim() || "gemini-4-hydrogen";
@@ -89,57 +121,68 @@ export async function runAgentTurn(params: {
   const deadline = Date.now() + TIMEOUT_MS;
 
   for (let stepIdx = 0; stepIdx < MAX_STEPS; stepIdx += 1) {
-    if (Date.now() > deadline) {
+    if (params.signal?.aborted) break;
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
       warnings.push("조사 시간이 제한을 넘어 현재까지 수집한 내용으로 답변했습니다.");
       break;
     }
 
-    const stream = await ai.models.generateContentStream({
-      model,
-      contents,
-      config: {
-        systemInstruction,
-        tools: buildGeminiTools(),
-        temperature: 0.4,
-        maxOutputTokens: 8192,
-      },
-    });
-
     const modelParts: any[] = [];
     const functionCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
+    const stepSignal = createStepSignal(remainingMs, params.signal);
 
-    for await (const chunk of stream) {
-      const candidate = chunk?.candidates?.[0];
-      const gChunks = candidate?.groundingMetadata?.groundingChunks;
-      if (Array.isArray(gChunks)) {
-        const groundingSources: SourceRef[] = [];
-        for (const gc of gChunks) {
-          if (gc?.web?.uri) {
-            groundingSources.push({
-              provider: "google",
-              title: gc.web.title || gc.web.uri,
-              url: gc.web.uri,
+    try {
+      const stream = await ai.models.generateContentStream({
+        model,
+        contents,
+        config: {
+          systemInstruction,
+          tools: buildGeminiTools(),
+          temperature: 0.4,
+          maxOutputTokens: 8192,
+          abortSignal: stepSignal.signal,
+        },
+      });
+
+      for await (const chunk of stream) {
+        if (params.signal?.aborted) break;
+        const candidate = chunk?.candidates?.[0];
+        const gChunks = candidate?.groundingMetadata?.groundingChunks;
+        if (Array.isArray(gChunks)) {
+          const groundingSources: SourceRef[] = [];
+          for (const gc of gChunks) {
+            if (gc?.web?.uri) {
+              groundingSources.push({
+                provider: "google",
+                title: gc.web.title || gc.web.uri,
+                url: gc.web.uri,
+              });
+            }
+          }
+          appendUniqueSources(sources, groundingSources);
+        }
+
+        const parts = candidate?.content?.parts ?? [];
+        for (const part of parts) {
+          modelParts.push(part);
+          if (typeof part?.text === "string" && part.text) {
+            fullText += part.text;
+            params.emit("delta", { text: part.text });
+          }
+          if (part?.functionCall?.name) {
+            functionCalls.push({
+              name: part.functionCall.name,
+              args: (part.functionCall.args ?? {}) as Record<string, unknown>,
             });
           }
         }
-        appendUniqueSources(sources, groundingSources);
       }
-
-      const parts = candidate?.content?.parts ?? [];
-      for (const part of parts) {
-        modelParts.push(part);
-        if (typeof part?.text === "string" && part.text) {
-          fullText += part.text;
-          params.emit("delta", { text: part.text });
-        }
-        if (part?.functionCall?.name) {
-          functionCalls.push({
-            name: part.functionCall.name,
-            args: (part.functionCall.args ?? {}) as Record<string, unknown>,
-          });
-        }
-      }
+    } finally {
+      stepSignal.cleanup();
     }
+
+    if (params.signal?.aborted) break;
 
     if (sources.length > 0) {
       params.emit("sources", { sources });
@@ -152,6 +195,7 @@ export async function runAgentTurn(params: {
     let shouldStop = false;
 
     for (const call of functionCalls) {
+      if (params.signal?.aborted) break;
       const stepId = newId("step");
       if (call.name === "search_naver") {
         const query = String(call.args.query ?? "");
@@ -228,7 +272,7 @@ export async function runAgentTurn(params: {
       }
     }
 
-    if (shouldStop || responseParts.length === 0) break;
+    if (shouldStop || responseParts.length === 0 || params.signal?.aborted) break;
     contents.push({ role: "user", parts: responseParts });
   }
 

@@ -137,6 +137,38 @@ describe("Mode 1 API auth guards and validation", () => {
       ).status,
     ).toBe(404);
 
+    mockTripsRepo.getTrip.mockResolvedValueOnce({ ...sampleTrip, version: 3, days: [] });
+    expect(
+      (
+        await applyPatch(
+          makeJsonReq(
+            "POST",
+            JSON.stringify({
+              expectedVersion: 1,
+              ops: [{ op: "delete_stop", dayId: "deleted-day", stopId: "deleted-stop" }],
+            }),
+          ),
+          ctx,
+        )
+      ).status,
+    ).toBe(409);
+    expect(mockTripsRepo.applyTripOps).not.toHaveBeenCalled();
+
+    expect(
+      (
+        await applyPatch(
+          makeJsonReq(
+            "POST",
+            JSON.stringify({
+              expectedVersion: 1.5,
+              ops: [{ op: "set_theme", theme: "airbnb" }],
+            }),
+          ),
+          ctx,
+        )
+      ).status,
+    ).toBe(400);
+
     mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
     mockTripsRepo.applyTripOps.mockRejectedValueOnce(new ConflictError());
     expect(
@@ -225,5 +257,34 @@ describe("Mode 1 API auth guards and validation", () => {
     ).toBe(200);
     mockChatRepo.clearMessages.mockResolvedValueOnce(undefined);
     expect((await clearChat(makeJsonReq("DELETE"), ctx)).status).toBe(200);
+  });
+
+  it("returns generic 500 error on GET /api/trips failure and keeps apply 200 with warning if proposal status update fails", async () => {
+    mockTripsRepo.listTrips.mockRejectedValueOnce(new Error("postgres://secret:leak@db.internal"));
+    const listErrRes = await getTrips();
+    expect(listErrRes.status).toBe(500);
+    expect(await listErrRes.json()).toEqual({ error: "여행 목록을 불러오지 못했습니다." });
+
+    mockIsEditorRequest.mockResolvedValue(true);
+    const sampleTrip = structuredClone(SEED_TRIPS[0]);
+    mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
+    mockTripsRepo.applyTripOps.mockResolvedValueOnce({ trip: sampleTrip, applied: 1, warnings: [] });
+    mockChatRepo.updateProposalStatus.mockRejectedValueOnce(new Error("chat update failed"));
+
+    const applyRes = await applyPatch(
+      makeJsonReq(
+        "POST",
+        JSON.stringify({
+          expectedVersion: sampleTrip.version,
+          ops: [{ op: "set_theme", theme: "airbnb" }],
+          proposalMessageId: "msg-1",
+        }),
+      ),
+      ctx,
+    );
+    expect(applyRes.status).toBe(200);
+    const applyBody = await applyRes.json();
+    expect(applyBody.applied).toBe(1);
+    expect(applyBody.warnings).toContain("제안 카드 상태를 업데이트하지 못했습니다.");
   });
 });

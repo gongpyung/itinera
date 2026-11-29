@@ -284,6 +284,47 @@ describe("Gemini 4 Hydrogen agent loop", () => {
     expect(events.some((e) => e.event === "step")).toBe(true);
     expect(events.some((e) => e.event === "proposal")).toBe(true);
   });
+
+  it("forwards abort signal to generateContentStream and stops looping when aborted", async () => {
+    const controller = new AbortController();
+    let capturedSignal: AbortSignal | undefined;
+    const generateContentStream = vi.fn(async (req: any) => {
+      capturedSignal = req.config?.abortSignal;
+      controller.abort();
+      return fakeStream([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { text: "부분 응답" },
+                  {
+                    functionCall: {
+                      name: "search_naver",
+                      args: { query: "삿포로 맛집" },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ]);
+    });
+
+    await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      turns: [{ role: "user", content: "맛집 찾아줘" }],
+      emit: () => {},
+      client: { models: { generateContentStream } },
+      signal: controller.signal,
+    });
+
+    expect(capturedSignal).toBeDefined();
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(generateContentStream).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("POST /api/chat route guards and SSE streaming", () => {
@@ -389,6 +430,51 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     const text = await res.text();
     expect(text).toContain('event: error\ndata: {"message":"Gemini upstream failed"}');
     expect(text).not.toContain("event: done");
+    expect(mockChatRepo.appendMessage).not.toHaveBeenCalled();
+  });
+
+  it("aborts runAgentTurn and skips appendMessage when the SSE stream is cancelled", async () => {
+    mockIsEditorRequest.mockResolvedValue(true);
+    process.env.GEMINI_API_KEY = "test-key";
+    mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
+    mockChatRepo.listMessages.mockResolvedValueOnce([]);
+
+    let receivedSignal: AbortSignal | undefined;
+    let resolveTurn!: () => void;
+    const turnDone = new Promise<void>((resolve) => {
+      resolveTurn = resolve;
+    });
+
+    mockRunAgentTurn.mockImplementationOnce(async ({ emit, signal }) => {
+      receivedSignal = signal;
+      emit("delta", { text: "진행 중..." });
+      await new Promise<void>((resolve) => {
+        if (signal?.aborted) return resolve();
+        signal?.addEventListener("abort", () => resolve(), { once: true });
+      });
+      resolveTurn();
+      return {
+        messageId: "msg-cancelled",
+        content: "진행 중...",
+        steps: [],
+        sources: [],
+        places: [],
+        warnings: [],
+      };
+    });
+
+    const res = await POST(
+      makeChatReq(JSON.stringify({ tripId: "trip-sapporo", message: "추천해줘" })),
+    );
+    expect(res.status).toBe(200);
+
+    const reader = res.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    await turnDone;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(receivedSignal?.aborted).toBe(true);
     expect(mockChatRepo.appendMessage).not.toHaveBeenCalled();
   });
 });

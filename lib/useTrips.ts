@@ -301,13 +301,11 @@ export function useTrips() {
           method: "DELETE",
         });
         if (!res.ok) return handleApiError(res, "여행을 삭제하지 못했습니다.");
-        setTrips((prev) => {
-          const remaining = prev.filter((t) => t.id !== tripId);
-          setActiveTripId((curr) =>
-            curr === tripId ? (remaining[0]?.id ?? "") : curr,
-          );
-          return remaining;
-        });
+        const remaining = tripsRef.current.filter((t) => t.id !== tripId);
+        setTrips(remaining);
+        setActiveTripId((curr) =>
+          curr === tripId ? (remaining[0]?.id ?? "") : curr,
+        );
         setUndoCounts((prev) => {
           const next = { ...prev };
           delete next[tripId];

@@ -57,17 +57,29 @@ export async function POST(request: Request) {
   ];
 
   const encoder = new TextEncoder();
+  const abortController = new AbortController();
   let closed = false;
 
   const stream = new ReadableStream({
     async start(controller) {
       const emit = (event: string, data: unknown) => {
-        if (closed) return;
-        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        if (closed || abortController.signal.aborted) return;
+        try {
+          controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        } catch {
+          closed = true;
+        }
       };
 
       try {
-        const result = await runAgentTurn({ apiKey, trip, turns, emit });
+        const result = await runAgentTurn({
+          apiKey,
+          trip,
+          turns,
+          emit,
+          signal: abortController.signal,
+        });
+        if (closed || abortController.signal.aborted) return;
         const now = new Date().toISOString();
         await chatRepo.appendMessage(tripId, {
           id: newId("msg"),
@@ -89,18 +101,25 @@ export async function POST(request: Request) {
         });
         emit("done", { messageId: result.messageId });
       } catch (err) {
-        emit("error", {
-          message: err instanceof Error ? err.message : "AI 에이전트 요청 중 오류가 발생했습니다.",
-        });
+        if (!closed && !abortController.signal.aborted) {
+          emit("error", {
+            message: err instanceof Error ? err.message : "AI 에이전트 요청 중 오류가 발생했습니다.",
+          });
+        }
       } finally {
         if (!closed) {
           closed = true;
-          controller.close();
+          try {
+            controller.close();
+          } catch {
+            // Stream may already be closed or cancelled.
+          }
         }
       }
     },
     cancel() {
       closed = true;
+      abortController.abort();
     },
   });
 

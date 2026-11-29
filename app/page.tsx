@@ -17,7 +17,7 @@ import { addDays, isIsoDate, monthDay, parseLocationHash, toIso } from "@/lib/fo
 import { newId } from "@/lib/ids";
 import { LABELS } from "@/lib/labels";
 import type { PatchProposal, Stop, TravelMode, Trip } from "@/lib/types";
-import { useAgentChat } from "@/lib/useAgentChat";
+import { ChatUnauthorizedError, useAgentChat } from "@/lib/useAgentChat";
 import { useTrips } from "@/lib/useTrips";
 
 type StopDialogState =
@@ -592,12 +592,24 @@ export default function HomePage() {
     }
   }
 
+  async function handleClearChat() {
+    try {
+      await chat.clear();
+    } catch (err) {
+      if (!(err instanceof ChatUnauthorizedError)) {
+        showToast(err instanceof Error ? err.message : "대화 내역을 비우지 못했습니다.");
+      }
+    }
+  }
+
   async function handleDismissProposal(messageId: string) {
     try {
       await chat.dismissProposal(messageId);
       showToast("제안을 건너뛰었습니다.");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "제안 상태를 변경하지 못했습니다.");
+      if (!(err instanceof ChatUnauthorizedError)) {
+        showToast(err instanceof Error ? err.message : "제안 상태를 변경하지 못했습니다.");
+      }
     }
   }
 
@@ -784,7 +796,7 @@ export default function HomePage() {
         onOpen={handleOpenChatFromFab}
         onClose={() => setChatOpen(false)}
         onSend={chat.sendMessage}
-        onClear={chat.clear}
+        onClear={handleClearChat}
         onApplyProposal={handleApplyProposal}
         onDismissProposal={handleDismissProposal}
         onUndo={canUndo ? handleUndo : undefined}

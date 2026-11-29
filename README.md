@@ -8,7 +8,7 @@ Airbnb-inspired 화이트 캔버스 UI와 Pickle 스타일 AI 에이전트를 �
 - **Database:** Supabase Postgres (`@supabase/supabase-js`, 서버 전용 Service Role 키 사용)
 - **AI Agent:** `@google/genai` (`gemini-4-hydrogen` 기본, SSE 스트리밍)
 - **Testing:** Vitest (`vitest run`)
-- **UI & 스타일:** 외부 CSS 프레임워크·컴포넌트 라이브러리 없이 순수 모듈 CSS(`app/globals.css`, `app/styles/*.css`)로 구현. 기본 `airbnb` 화이트 캔버스 테마와 6종 레거시 테마(`harbour`, `sakura`, `ocean`, `forest`, `sunset`, `monochrome`) 지원.
+- **UI & 스타일:** 외부 CSS 프레임워크·컴포넌트 라이브러리 없이 순수 CSS(`app/globals.css`, `app/styles/*.css`)로 구현. 기본 `airbnb` 화이트 캔버스 테마와 6종 레거시 테마(`harbour`, `sakura`, `ocean`, `forest`, `sunset`, `monochrome`) 지원.
   - UI/CSS/레이아웃 변경 시 [`DESIGN.md`](./DESIGN.md) 및 [`AGENTS.md`](./AGENTS.md)를 먼저 확인합니다.
 
 ### 핵심 기능
