@@ -84,7 +84,7 @@ export const sapporoTrip: Trip = {
           name: "SAPPORO HOTEL by GRANBELL",
           category: "호텔",
           query: "SAPPORO HOTEL by GRANBELL 札幌ホテル by グランベル 札幌市東区北6条東2-2-2",
-          note: "체크인 15:00, 체크아웃 12/20 11:00. 트윈룸(금연) 3박. 조식·대욕장 이용 시간은 체크인 시 확인",
+          note: "체크인 15:00, 체크아웃 12/20 11:00. 트윈룸(금연) 3박",
           tags: ["숙소", "3박", "체크인 15:00"],
           booked: true,
         },
@@ -103,7 +103,7 @@ export const sapporoTrip: Trip = {
           name: "스스키노 저녁",
           category: "저녁",
           query: "Susukino Sapporo restaurants",
-          note: "징기스칸·해산물·라멘 중 현장 선택. 12월 주말은 예약 권장",
+          note: "징기스칸·라멘 중 현장 선택. 12월 주말은 예약 권장",
           tags: ["도보 20분", "제안"],
         },
         {
@@ -122,27 +122,9 @@ export const sapporoTrip: Trip = {
       date: "2026-12-18",
       title: "삿포로 도심 · 신궁과 모이와야마 전망",
       summary:
-        "니조시장 → 오도리 → 스스키노 점심 → 홋카이도 신궁·마루야마 → 모이와야마 야경 → 스스키노 저녁",
+        "오도리 → 스스키노 점심 → 홋카이도 신궁·마루야마 → 모이와야마 야경 → 스스키노 저녁",
       travelMode: "transit",
       stops: [
-        {
-          id: "sp-d2-s1",
-          time: "08:30",
-          name: "호텔 조식",
-          category: "호텔",
-          query: "SAPPORO HOTEL by GRANBELL 札幌ホテル by グランベル 札幌市東区北6条東2-2-2",
-          note: "그랑벨 조식. 오늘은 도심만 도니 짐은 호텔에 두고 나선다",
-          tags: ["숙소", "3박"],
-        },
-        {
-          id: "sp-d2-s2",
-          time: "09:30",
-          name: "니조시장",
-          category: "시장",
-          query: "Nijo Market Sapporo",
-          note: "호텔에서 도보 약 20분 또는 지하철 1정거장. 게·해산물을 구경하고 간단히 먹기 좋은 곳. 겨울 영업시간 확인",
-          tags: ["도보 20분", "제안"],
-        },
         {
           id: "sp-d2-s3",
           time: "11:00",
@@ -158,7 +140,7 @@ export const sapporoTrip: Trip = {
           name: "스스키노 점심",
           category: "점심",
           query: "Susukino Sapporo lunch",
-          note: "스프카레·해산물·라멘 중 선택. 인기 집은 대기 있으니 후보 두 곳을 정해 두기",
+          note: "스프카레·라멘 중 선택. 인기 집은 대기 있으니 후보 두 곳을 정해 두기",
           tags: ["도보 10분", "제안"],
         },
         {
@@ -194,7 +176,7 @@ export const sapporoTrip: Trip = {
           name: "스스키노 저녁",
           category: "저녁",
           query: "Susukino Sapporo dinner jingisukan",
-          note: "모이와야마에서 내려와 징기스칸·해산물. 금요일 밤이라 예약 권장",
+          note: "모이와야마에서 내려와 징기스칸. 금요일 밤이라 예약 권장",
           tags: ["제안"],
         },
         {
@@ -213,18 +195,9 @@ export const sapporoTrip: Trip = {
       date: "2026-12-19",
       title: "오타루 당일치기 · 운하와 사카이마치",
       summary:
-        "JR 쾌속으로 오타루(약 40분). 운하·산코쿠 시장·사카이마치를 돌고 저녁에 삿포로로 복귀",
+        "JR 쾌속으로 오타루(약 40분). 운하·사카이마치를 돌고 저녁에 삿포로로 복귀",
       travelMode: "transit",
       stops: [
-        {
-          id: "sp-d3-s1",
-          time: "08:30",
-          name: "호텔 조식",
-          category: "호텔",
-          query: "SAPPORO HOTEL by GRANBELL 札幌ホテル by グランベル 札幌市東区北6条東2-2-2",
-          note: "오타루는 당일치기라 큰 짐은 호텔에 둔다",
-          tags: ["숙소", "3박"],
-        },
         {
           id: "sp-d3-s2",
           time: "09:30",
@@ -242,15 +215,6 @@ export const sapporoTrip: Trip = {
           query: "Otaru Canal Hokkaido",
           note: "역에서 도보 10분. 겨울 산책로는 미끄럽고, 운하 조명 점등 시간은 계절마다 다르니 확인",
           tags: ["도보 10분", "제안"],
-        },
-        {
-          id: "sp-d3-s4",
-          time: "11:30",
-          name: "산코쿠 시장 점심",
-          category: "점심",
-          query: "Sankaku Market Otaru",
-          note: "오타루역 바로 옆 시장. 해산물丼. 토요일은 붐비니 11시대 이른 점심 권장",
-          tags: ["도보 3분", "제안"],
         },
         {
           id: "sp-d3-s5",
@@ -310,7 +274,7 @@ export const sapporoTrip: Trip = {
         {
           id: "sp-d4-s1",
           time: "08:30",
-          name: "호텔 조식 · 짐 정리",
+          name: "짐 정리",
           category: "호텔",
           query: "SAPPORO HOTEL by GRANBELL 札幌ホテル by グランベル 札幌市東区北6条東2-2-2",
           note: "체크아웃 11:00. 짐을 프런트에 맡기고 주변을 다녀와도 된다",

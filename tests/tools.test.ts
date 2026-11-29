@@ -149,6 +149,9 @@ describe("AI research tools", () => {
     expect(promptEnabled).toContain("search_naver 우선");
     expect(promptEnabled).toContain("lookup_place로 검증");
     expect(promptEnabled).toContain("2026-11-29");
+    expect(promptEnabled).toContain("임산부");
+    expect(promptEnabled).toContain("날음식");
+    expect(promptEnabled).toContain("온천");
 
     const promptFallback = buildSystemPrompt(sampleTrip, { naver: false, places: false }, new Date("2026-11-29T00:00:00Z"));
     expect(promptFallback).not.toContain("search_naver 우선");
