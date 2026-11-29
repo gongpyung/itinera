@@ -96,14 +96,46 @@ function tripToRow(trip: Trip): TripRow {
   };
 }
 
+async function recordRevision(
+  db: SupabaseClient,
+  id: string,
+  version: number,
+  label: string,
+  snapshot: RevisionSnapshot,
+  trim = false,
+): Promise<void> {
+  const { error: revErr } = await db.from("trip_revisions").insert({
+    trip_id: id,
+    version,
+    label,
+    snapshot,
+  });
+  if (revErr) throw revErr;
+
+  if (!trim) return;
+
+  const { data: recent } = await db
+    .from("trip_revisions")
+    .select("id")
+    .eq("trip_id", id)
+    .order("id", { ascending: false })
+    .limit(20);
+  if (recent && recent.length === 20) {
+    const oldestKeptId = (recent[recent.length - 1] as { id: number }).id;
+    await db.from("trip_revisions").delete().eq("trip_id", id).lt("id", oldestKeptId);
+  }
+}
+
 export function createTripsRepo(db: SupabaseClient) {
   return {
     async ensureSeeded(): Promise<void> {
       const { data, error } = await db.from("trips").select("id").limit(1);
       if (error) throw error;
       if (data && data.length > 0) return;
-      const { error: insertError } = await db.from("trips").insert(SEED_TRIPS.map(tripToRow));
-      if (insertError) throw insertError;
+      const { error: upsertError } = await db
+        .from("trips")
+        .upsert(SEED_TRIPS.map(tripToRow), { onConflict: "id", ignoreDuplicates: true });
+      if (upsertError) throw upsertError;
     },
 
     async listTrips(): Promise<Trip[]> {
@@ -204,14 +236,6 @@ export function createTripsRepo(db: SupabaseClient) {
         updatedAt: new Date().toISOString(),
       };
 
-      const { error: revErr } = await db.from("trip_revisions").insert({
-        trip_id: id,
-        version: current.version,
-        label: "여행 정보 수정",
-        snapshot: tripToSnapshot(current),
-      });
-      if (revErr) throw revErr;
-
       const { data, error } = await db
         .from("trips")
         .update({
@@ -229,6 +253,8 @@ export function createTripsRepo(db: SupabaseClient) {
 
       if (error) throw error;
       if (!data) throw new ConflictError();
+
+      await recordRevision(db, id, current.version, "여행 정보 수정", tripToSnapshot(current));
       return rowToTrip(data as TripRow);
     },
 
@@ -255,25 +281,6 @@ export function createTripsRepo(db: SupabaseClient) {
       }
 
       const nextTrip: Trip = { ...result.trip, version: current.version + 1 };
-      const { error: revErr } = await db.from("trip_revisions").insert({
-        trip_id: id,
-        version: current.version,
-        label,
-        snapshot: tripToSnapshot(current),
-      });
-      if (revErr) throw revErr;
-
-      const { data: recent } = await db
-        .from("trip_revisions")
-        .select("id")
-        .eq("trip_id", id)
-        .order("id", { ascending: false })
-        .limit(20);
-      if (recent && recent.length === 20) {
-        const oldestKeptId = (recent[recent.length - 1] as { id: number }).id;
-        await db.from("trip_revisions").delete().eq("trip_id", id).lt("id", oldestKeptId);
-      }
-
       const { data, error } = await db
         .from("trips")
         .update({
@@ -291,6 +298,8 @@ export function createTripsRepo(db: SupabaseClient) {
 
       if (error) throw error;
       if (!data) throw new ConflictError();
+
+      await recordRevision(db, id, current.version, label, tripToSnapshot(current), true);
       return { trip: rowToTrip(data as TripRow), applied: result.applied, warnings: result.warnings };
     },
 

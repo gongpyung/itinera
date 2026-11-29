@@ -28,6 +28,17 @@ function makeInMemorySupabase() {
             for (const r of list) tables.trips.set(r.id, { ...r });
             return { error: null };
           },
+          upsert: async (
+            rows: any | any[],
+            opts?: { onConflict?: string; ignoreDuplicates?: boolean },
+          ) => {
+            const list = Array.isArray(rows) ? rows : [rows];
+            for (const r of list) {
+              if (opts?.ignoreDuplicates && tables.trips.has(r.id)) continue;
+              tables.trips.set(r.id, { ...r });
+            }
+            return { error: null };
+          },
           update: (patch: any) => ({
             eq: (_c1: string, id: string) => ({
               eq: (_c2: string, ver: number) => ({
@@ -242,6 +253,47 @@ describe("trips repository", () => {
 
     const undoneSydney = await repo.undoTrip("trip-sydney");
     expect(undoneSydney.trip.theme).toBe("airbnb");
+  });
+
+  it("does not leave orphan revisions when optimistic lock fails under concurrent race", async () => {
+    const db = makeInMemorySupabase();
+    const repo = createTripsRepo(db);
+    await repo.ensureSeeded();
+
+    const origFrom = db.from.bind(db);
+    let bumpOnNextUpdate = false;
+    db.from = (name: any) => {
+      const table = origFrom(name);
+      if (name === "trips" && bumpOnNextUpdate) {
+        const origUpdate = table.update;
+        table.update = (patch: any) => {
+          bumpOnNextUpdate = false;
+          const row = db.tables.trips.get("trip-sapporo");
+          if (row) db.tables.trips.set("trip-sapporo", { ...row, version: row.version + 1 });
+          return origUpdate(patch);
+        };
+      }
+      return table;
+    };
+
+    bumpOnNextUpdate = true;
+    await expect(
+      repo.applyTripOps("trip-sapporo", 1, [{ op: "set_theme", theme: "sakura" }], "경합 Op"),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(db.tables.trip_revisions).toHaveLength(0);
+
+    bumpOnNextUpdate = true;
+    await expect(
+      repo.updateTripMeta("trip-sapporo", 2, { title: "경합 메타" }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(db.tables.trip_revisions).toHaveLength(0);
+  });
+
+  it("handles concurrent cold-start ensureSeeded calls idempotently via upsert", async () => {
+    const db = makeInMemorySupabase();
+    const repo = createTripsRepo(db);
+    await Promise.all([repo.ensureSeeded(), repo.ensureSeeded(), repo.ensureSeeded()]);
+    expect((await repo.listTrips()).length).toBe(2);
   });
 
   it("creates, resolves, and revokes share links", async () => {
