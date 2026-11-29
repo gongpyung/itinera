@@ -103,7 +103,7 @@ The approved elevated shadow is a three-layer stack based on Ink opacity. If ano
 
 ## 8. Multi-Trip, Auth & Pickle-Style AI Panel Extensions (v2)
 
-- **Top Utility Bar:** Single-row white bar (`#ffffff`, bottom `1px solid #dddddd` Hairline) above the hero header holding trip switcher pills (`🇯🇵삿포로`, `🇦🇺시드니`), `+ 새 여행`, editor tools (`편집`, `복제`, `삭제`, `공유`, `되돌리기`), `🔒 편집 모드` / `🔓 편집 중`, and `AI 채팅` toggle. Never overlay utility buttons on top of the destination photo.
+- **Top Utility Bar:** Single-row white bar (`#ffffff`, bottom `1px solid #dddddd` Hairline) above the hero header holding trip switcher pills (`🇯🇵 삿포로 (26.12)`, `🇦🇺 시드니 (26.05)`), `+ 새 여행`, editor tools (`편집`, `복제`, `삭제`, `공유`, `되돌리기`), `🔒 편집 모드` / `🔓 편집 중`, and `AI 채팅` toggle. Never overlay utility buttons on top of the destination photo.
 - **Modals & Toast:** White `#ffffff` surface, `14px` radius, three-layer Ink shadow stack (`rgba(34, 34, 34, ...)`), `1px solid #dddddd` footer divider, `Escape` and backdrop dismiss.
 - **Right AI Agent Panel (`≥1280px` docked `400px` wide; `<1280px` slide-over drawer + `46px` FAB):**
   - **Live Activity Timeline & Query Chips:** Collapsible timeline inside a Soft Cloud (`#f7f7f7`) card showing active status shimmer (`질문 분석 → Google 웹 검색 → 네이버 검색 / Places 검증`), live Rausch (`#ff385c`) pulse dot, completion summary (`✓ 조사 N단계 완료 · 출처 M건`), count/result pills, and search keyword chips (`#ffffff`, `1px solid #dddddd`). All shimmer/dot/cursor/typing animations are disabled under `prefers-reduced-motion: reduce`.

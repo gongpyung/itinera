@@ -23,8 +23,8 @@ export type TopUtilityBarProps = {
 };
 
 function tripTabLabel(trip: Trip): string {
-  if (trip.id === "trip-sapporo") return "🇯🇵삿포로";
-  if (trip.id === "trip-sydney") return "🇦🇺시드니";
+  if (trip.id === "trip-sapporo") return "🇯🇵 삿포로 (26.12)";
+  if (trip.id === "trip-sydney") return "🇦🇺 시드니 (26.05)";
   return trip.title;
 }
 

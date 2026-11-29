@@ -10,8 +10,11 @@ export type TripHeaderProps = {
 };
 
 function tripHeroTitle(trip: Trip): string {
-  if (trip.id === "trip-sapporo" && trip.title === "삿포로 겨울 여행 ❄️") {
-    return "🇯🇵 삿포로 26.12.17 - 26.12.20";
+  if (
+    trip.id === "trip-sapporo" &&
+    (trip.title === "삿포로 겨울 여행 ❄️" || trip.title === "🇯🇵 삿포로 26.12.17 - 26.12.20")
+  ) {
+    return "🇯🇵 삿포로";
   }
   return trip.title;
 }
@@ -33,11 +36,11 @@ export function TripHeader({ trip }: TripHeaderProps) {
       ? `${trip.destination} · ${eyebrowDates}`
       : trip.destination || eyebrowDates;
   const hotelLabel = trip.hotel.displayName || trip.hotel.name;
-  const summaryChips = [
-    `${trip.days.length}일`,
-    `${totalStops}장소`,
-    LABELS.openInGoogleMaps,
-  ];
+  const durationLabel =
+    trip.days.length > 1
+      ? `${trip.days.length - 1}박 ${trip.days.length}일`
+      : `${trip.days.length}일`;
+  const summaryChips = [durationLabel, `${totalStops}장소`];
 
   return (
     <header className="trip-header" aria-label="여행 개요">

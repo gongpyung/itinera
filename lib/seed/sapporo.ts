@@ -12,7 +12,7 @@ import type { Trip } from "../types";
  */
 export const sapporoTrip: Trip = {
   id: "trip-sapporo",
-  title: "🇯🇵 삿포로 26.12.17 - 26.12.20",
+  title: "🇯🇵 삿포로",
   destination: "삿포로, 홋카이도",
   eyebrow: "12월 17일 - 12월 20일",
   startDate: "2026-12-17",
