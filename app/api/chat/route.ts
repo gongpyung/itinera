@@ -57,10 +57,12 @@ export async function POST(request: Request) {
   ];
 
   const encoder = new TextEncoder();
+  let closed = false;
 
   const stream = new ReadableStream({
     async start(controller) {
       const emit = (event: string, data: unknown) => {
+        if (closed) return;
         controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
       };
 
@@ -91,8 +93,14 @@ export async function POST(request: Request) {
           message: err instanceof Error ? err.message : "AI 에이전트 요청 중 오류가 발생했습니다.",
         });
       } finally {
-        controller.close();
+        if (!closed) {
+          closed = true;
+          controller.close();
+        }
       }
+    },
+    cancel() {
+      closed = true;
     },
   });
 

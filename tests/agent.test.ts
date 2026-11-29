@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Trip } from "@/lib/types";
 
-const { mockIsEditorRequest, mockTripsRepo, mockChatRepo } = vi.hoisted(() => ({
+const { mockIsEditorRequest, mockTripsRepo, mockChatRepo, mockRunAgentTurn } = vi.hoisted(() => ({
   mockIsEditorRequest: vi.fn(),
   mockTripsRepo: {
     getTrip: vi.fn(),
@@ -10,6 +10,7 @@ const { mockIsEditorRequest, mockTripsRepo, mockChatRepo } = vi.hoisted(() => ({
     listMessages: vi.fn(),
     appendMessage: vi.fn(),
   },
+  mockRunAgentTurn: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -23,6 +24,15 @@ vi.mock("@/lib/db/trips", () => ({
 vi.mock("@/lib/db/chat", () => ({
   defaultChatRepo: () => mockChatRepo,
 }));
+
+vi.mock("@/lib/ai/agent", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/ai/agent")>();
+  mockRunAgentTurn.mockImplementation(actual.runAgentTurn);
+  return {
+    ...actual,
+    runAgentTurn: mockRunAgentTurn,
+  };
+});
 
 import { POST } from "@/app/api/chat/route";
 import { normalizeTurns, runAgentTurn } from "@/lib/ai/agent";
@@ -61,6 +71,13 @@ function makeChatReq(rawBody: string) {
 }
 
 describe("Gemini 4 Hydrogen agent loop", () => {
+  const prevEnv = { ...process.env };
+
+  afterEach(() => {
+    process.env = { ...prevEnv };
+    vi.unstubAllGlobals();
+  });
+
   it("normalizes turns by dropping leading assistant messages and merging consecutive same-role turns", () => {
     expect(
       normalizeTurns([
@@ -77,43 +94,41 @@ describe("Gemini 4 Hydrogen agent loop", () => {
 
   it("stops immediately on ask_user_clarification and emits HITL clarification event", async () => {
     const events: Array<{ event: string; data: any }> = [];
-    const client = {
-      models: {
-        generateContentStream: async () =>
-          fakeStream([
+    const generateContentStream = vi.fn(async () =>
+      fakeStream([
+        {
+          candidates: [
             {
-              candidates: [
-                {
-                  content: {
-                    parts: [
-                      { text: "식사 스타일을 먼저 고르실래요?" },
-                      {
-                        functionCall: {
-                          name: "ask_user_clarification",
-                          args: {
-                            question: "저녁 메뉴는 어떤 쪽이 좋으신가요?",
-                            options: ["징기스칸", "스프카레", "해산물 이자카야"],
-                            allowFreeText: true,
-                          },
-                        },
+              content: {
+                parts: [
+                  { text: "식사 스타일을 먼저 고르실래요?" },
+                  {
+                    functionCall: {
+                      name: "ask_user_clarification",
+                      args: {
+                        question: "저녁 메뉴는 어떤 쪽이 좋으신가요?",
+                        options: ["징기스칸", "스프카레", "해산물 이자카야"],
+                        allowFreeText: true,
                       },
-                    ],
+                    },
                   },
-                },
-              ],
+                ],
+              },
             },
-          ]),
-      },
-    };
+          ],
+        },
+      ]),
+    );
 
     const result = await runAgentTurn({
       apiKey: "test-key",
       trip: sampleTrip,
       turns: [{ role: "user", content: "저녁 추천해서 넣어줘" }],
       emit: (event, data) => events.push({ event, data }),
-      client,
+      client: { models: { generateContentStream } },
     });
 
+    expect(generateContentStream).toHaveBeenCalledTimes(1);
     expect(result.clarification?.options).toHaveLength(3);
     expect(events.some((e) => e.event === "clarification")).toBe(true);
     expect(result.proposal).toBeUndefined();
@@ -172,9 +187,106 @@ describe("Gemini 4 Hydrogen agent loop", () => {
     expect(sampleTrip.days[0].stops).toHaveLength(0);
     expect(events.some((e) => e.event === "proposal")).toBe(true);
   });
+
+  it("runs a multi-step ReAct loop passing search_naver functionResponse to the next step", async () => {
+    process.env.NAVER_CLIENT_ID = "naver-id";
+    process.env.NAVER_CLIENT_SECRET = "naver-secret";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            items: [
+              {
+                title: "<b>스프카레 가라쿠</b> 웨이팅 후기",
+                description: "오픈 30분 전 대기 추천",
+                link: "https://blog.naver.com/garaku/1",
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+
+    const capturedSnapshots: any[] = [];
+    const generateContentStream = vi.fn(async (req: any) => {
+      capturedSnapshots.push(JSON.parse(JSON.stringify(req.contents)));
+      if (capturedSnapshots.length === 1) {
+        return fakeStream([
+          {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      functionCall: {
+                        name: "search_naver",
+                        args: { query: "삿포로 스프카레 가라쿠", target: "blog", limit: 2 },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ]);
+      }
+      return fakeStream([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { text: "후기를 확인해 1일차 점심에 넣었습니다." },
+                  {
+                    functionCall: {
+                      name: "propose_itinerary_patch",
+                      args: {
+                        summary: "1일차 점심 가라쿠 추가",
+                        ops: [
+                          {
+                            op: "add_stop",
+                            dayId: "sp-d1",
+                            stop: { time: "12:00", name: "스프카레 가라쿠", category: "식당", query: "가라쿠 삿포로" },
+                          },
+                        ],
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ]);
+    });
+
+    const events: Array<{ event: string; data: any }> = [];
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      turns: [{ role: "user", content: "스프카레 맛집 찾아서 1일차에 넣어줘" }],
+      emit: (event, data) => events.push({ event, data }),
+      client: { models: { generateContentStream } },
+    });
+
+    expect(generateContentStream).toHaveBeenCalledTimes(2);
+    const secondCallContents = capturedSnapshots[1];
+    const fnResponseTurn = secondCallContents[secondCallContents.length - 1];
+    expect(fnResponseTurn.role).toBe("user");
+    expect(fnResponseTurn.parts[0].functionResponse.name).toBe("search_naver");
+    expect(fnResponseTurn.parts[0].functionResponse.response.ok).toBe(true);
+    expect(result.steps).toHaveLength(1);
+    expect(result.steps[0].status).toBe("done");
+    expect(result.sources[0].url).toBe("https://blog.naver.com/garaku/1");
+    expect(result.proposal?.ops).toHaveLength(1);
+    expect(events.some((e) => e.event === "step")).toBe(true);
+    expect(events.some((e) => e.event === "proposal")).toBe(true);
+  });
 });
 
-describe("POST /api/chat route guards", () => {
+describe("POST /api/chat route guards and SSE streaming", () => {
   const prevEnv = { ...process.env };
 
   beforeEach(() => {
@@ -206,10 +318,77 @@ describe("POST /api/chat route guards", () => {
     }
   });
 
+  it("returns 400 when tripId or message is missing", async () => {
+    mockIsEditorRequest.mockResolvedValue(true);
+    for (const payload of [{ tripId: "trip-sapporo" }, { message: "안녕" }, { tripId: " ", message: " " }]) {
+      const res = await POST(makeChatReq(JSON.stringify(payload)));
+      expect(res.status).toBe(400);
+    }
+  });
+
   it("returns 503 when GEMINI_API_KEY is missing", async () => {
     mockIsEditorRequest.mockResolvedValue(true);
     delete process.env.GEMINI_API_KEY;
     const res = await POST(makeChatReq(JSON.stringify({ tripId: "trip-sapporo", message: "추천해줘" })));
     expect(res.status).toBe(503);
+  });
+
+  it("returns 404 when trip is not found", async () => {
+    mockIsEditorRequest.mockResolvedValue(true);
+    process.env.GEMINI_API_KEY = "test-key";
+    mockTripsRepo.getTrip.mockResolvedValueOnce(null);
+
+    const res = await POST(makeChatReq(JSON.stringify({ tripId: "missing-trip", message: "추천해줘" })));
+    expect(res.status).toBe(404);
+  });
+
+  it("streams SSE events and appends user and assistant messages on success", async () => {
+    mockIsEditorRequest.mockResolvedValue(true);
+    process.env.GEMINI_API_KEY = "test-key";
+    mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
+    mockChatRepo.listMessages.mockResolvedValueOnce([]);
+    mockChatRepo.appendMessage.mockResolvedValue(undefined);
+    mockRunAgentTurn.mockImplementationOnce(async ({ emit }) => {
+      emit("delta", { text: "삿포로 일정을 확인했어요." });
+      return {
+        messageId: "msg-assistant-1",
+        content: "삿포로 일정을 확인했어요.",
+        steps: [],
+        sources: [],
+        places: [],
+        warnings: [],
+      };
+    });
+
+    const res = await POST(makeChatReq(JSON.stringify({ tripId: "trip-sapporo", message: "추천해줘" })));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+
+    const text = await res.text();
+    expect(text).toContain('event: delta\ndata: {"text":"삿포로 일정을 확인했어요."}');
+    expect(text).toContain('event: done\ndata: {"messageId":"msg-assistant-1"}');
+    expect(mockChatRepo.appendMessage).toHaveBeenCalledTimes(2);
+    expect(mockChatRepo.appendMessage.mock.calls[0][1]).toMatchObject({ role: "user", content: "추천해줘" });
+    expect(mockChatRepo.appendMessage.mock.calls[1][1]).toMatchObject({
+      id: "msg-assistant-1",
+      role: "assistant",
+      content: "삿포로 일정을 확인했어요.",
+    });
+  });
+
+  it("emits SSE error event and skips appendMessage when runAgentTurn throws", async () => {
+    mockIsEditorRequest.mockResolvedValue(true);
+    process.env.GEMINI_API_KEY = "test-key";
+    mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
+    mockChatRepo.listMessages.mockResolvedValueOnce([]);
+    mockRunAgentTurn.mockRejectedValueOnce(new Error("Gemini upstream failed"));
+
+    const res = await POST(makeChatReq(JSON.stringify({ tripId: "trip-sapporo", message: "추천해줘" })));
+    expect(res.status).toBe(200);
+
+    const text = await res.text();
+    expect(text).toContain('event: error\ndata: {"message":"Gemini upstream failed"}');
+    expect(text).not.toContain("event: done");
+    expect(mockChatRepo.appendMessage).not.toHaveBeenCalled();
   });
 });
