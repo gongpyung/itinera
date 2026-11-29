@@ -1,0 +1,462 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { newId } from "@/lib/ids";
+import type {
+  AgentStep,
+  ChatMessage,
+  ClarificationRequest,
+  PatchProposal,
+  PlaceCard,
+  SourceRef,
+} from "@/lib/types";
+
+export type SseEvent = {
+  event: string;
+  data: unknown;
+};
+
+/** Parses buffered SSE frames, returning complete events and any trailing incomplete text. */
+export function parseSseBuffer(buffer: string): { events: SseEvent[]; rest: string } {
+  const normalized = buffer.replace(/\r\n/g, "\n");
+  const blocks = normalized.split("\n\n");
+  const rest = blocks.pop() ?? "";
+  const events: SseEvent[] = [];
+
+  for (const block of blocks) {
+    if (!block.trim()) continue;
+    let event = "message";
+    const dataLines: string[] = [];
+    for (const line of block.split("\n")) {
+      if (line.startsWith(":")) continue;
+      if (line.startsWith("event:")) {
+        event = line.slice(6).trim();
+      } else if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+    if (dataLines.length === 0) continue;
+    const rawData = dataLines.join("\n");
+    let parsed: unknown = rawData;
+    try {
+      parsed = JSON.parse(rawData);
+    } catch {
+      // Leave non-JSON payload as raw string.
+    }
+    events.push({ event, data: parsed });
+  }
+
+  return { events, rest };
+}
+
+function upsertStep(steps: AgentStep[] | undefined, incoming: AgentStep): AgentStep[] {
+  const list = steps ? [...steps] : [];
+  const idx = list.findIndex((s) => s.id === incoming.id);
+  if (idx >= 0) {
+    list[idx] = incoming;
+  } else {
+    list.push(incoming);
+  }
+  return list;
+}
+
+function hasAssistantContent(msg: ChatMessage): boolean {
+  return Boolean(
+    msg.content ||
+      msg.steps?.length ||
+      msg.sources?.length ||
+      msg.places?.length ||
+      msg.clarification ||
+      msg.proposal ||
+      msg.warnings?.length,
+  );
+}
+
+export function useAgentChat({
+  tripId,
+  isEditor,
+}: {
+  tripId: string;
+  isEditor: boolean;
+}) {
+  const [messagesByTrip, setMessagesByTrip] = useState<Record<string, ChatMessage[]>>({});
+  const [loadingByTrip, setLoadingByTrip] = useState<Record<string, boolean>>({});
+  const [streamingMsgIdByTrip, setStreamingMsgIdByTrip] = useState<Record<string, string | null>>({});
+  const [errorByTrip, setErrorByTrip] = useState<Record<string, string>>({});
+
+  const requestTripIdRef = useRef<string | null>(null);
+  const loadedTripsRef = useRef<Set<string>>(new Set());
+  const controllersRef = useRef<Map<string, AbortController>>(new Map());
+  const streamingRef = useRef<Record<string, string | null>>({});
+  streamingRef.current = streamingMsgIdByTrip;
+
+  useEffect(() => {
+    if (isEditor) return;
+    for (const controller of controllersRef.current.values()) {
+      controller.abort();
+    }
+    controllersRef.current.clear();
+    loadedTripsRef.current.clear();
+    requestTripIdRef.current = null;
+    setMessagesByTrip({});
+    setLoadingByTrip({});
+    setStreamingMsgIdByTrip({});
+    setErrorByTrip({});
+  }, [isEditor]);
+
+  useEffect(() => {
+    if (!isEditor || !tripId) return;
+    if (loadedTripsRef.current.has(tripId)) return;
+
+    let cancelled = false;
+    const targetTripId = tripId;
+    setLoadingByTrip((prev) => ({ ...prev, [targetTripId]: true }));
+
+    fetch(`/api/trips/${encodeURIComponent(targetTripId)}/chat`, { cache: "no-store" })
+      .then(async (res) => {
+        const data = (await res.json().catch(() => null)) as
+          | { messages?: ChatMessage[]; error?: string }
+          | null;
+        if (!res.ok) {
+          throw new Error(data?.error || "대화 내역을 불러오지 못했습니다.");
+        }
+        return data?.messages ?? [];
+      })
+      .then((loaded) => {
+        if (cancelled) return;
+        loadedTripsRef.current.add(targetTripId);
+        // Never overwrite an active or already-updated local conversation for this trip.
+        if (streamingRef.current[targetTripId]) return;
+        setMessagesByTrip((prev) =>
+          prev[targetTripId] !== undefined ? prev : { ...prev, [targetTripId]: loaded },
+        );
+        setErrorByTrip((prev) => ({ ...prev, [targetTripId]: "" }));
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setErrorByTrip((prev) => ({
+          ...prev,
+          [targetTripId]:
+            err instanceof Error ? err.message : "대화 내역을 불러오지 못했습니다.",
+        }));
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingByTrip((prev) => ({ ...prev, [targetTripId]: false }));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isEditor, tripId]);
+
+  const sendMessage = useCallback(
+    async (rawText: string) => {
+      const text = rawText.trim();
+      if (!isEditor || !tripId || !text) return;
+      if (streamingRef.current[tripId]) return;
+
+      const targetTripId = tripId;
+      requestTripIdRef.current = targetTripId;
+      const now = new Date().toISOString();
+      const userMsg: ChatMessage = {
+        id: newId("msg"),
+        role: "user",
+        content: text,
+        createdAt: now,
+      };
+      let assistantId = newId("msg");
+      const assistantPlaceholder: ChatMessage = {
+        id: assistantId,
+        role: "assistant",
+        content: "",
+        createdAt: now,
+      };
+
+      const controller = new AbortController();
+      controllersRef.current.set(targetTripId, controller);
+
+      setErrorByTrip((prev) => ({ ...prev, [targetTripId]: "" }));
+      setStreamingMsgIdByTrip((prev) => ({ ...prev, [targetTripId]: assistantId }));
+      setMessagesByTrip((prev) => ({
+        ...prev,
+        [targetTripId]: [...(prev[targetTripId] ?? []), userMsg, assistantPlaceholder],
+      }));
+
+      const patchAssistant = (updater: (msg: ChatMessage) => ChatMessage) => {
+        setMessagesByTrip((prev) => {
+          const list = prev[targetTripId];
+          if (!list) return prev;
+          return {
+            ...prev,
+            [targetTripId]: list.map((m) => (m.id === assistantId ? updater(m) : m)),
+          };
+        });
+      };
+
+      const dropEmptyPlaceholder = () => {
+        setMessagesByTrip((prev) => {
+          const list = prev[targetTripId];
+          if (!list) return prev;
+          return {
+            ...prev,
+            [targetTripId]: list.filter(
+              (m) => m.id !== assistantId || hasAssistantContent(m),
+            ),
+          };
+        });
+      };
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tripId: targetTripId, message: text }),
+          signal: controller.signal,
+        });
+
+        if (!res.ok) {
+          const data = (await res.json().catch(() => null)) as { error?: string } | null;
+          throw new Error(data?.error || "AI 에이전트 요청을 처리하지 못했습니다.");
+        }
+
+        if (!res.body) {
+          throw new Error("스트리밍 응답을 받지 못했습니다.");
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+
+        const handleSseEvent = ({ event, data }: SseEvent) => {
+          if (!data || typeof data !== "object") return;
+          const payload = data as Record<string, unknown>;
+
+          switch (event) {
+            case "step": {
+              const step = payload as unknown as AgentStep;
+              if (step.id && step.label) {
+                patchAssistant((m) => ({ ...m, steps: upsertStep(m.steps, step) }));
+              }
+              break;
+            }
+            case "delta": {
+              if (typeof payload.text === "string" && payload.text) {
+                const delta = payload.text;
+                patchAssistant((m) => ({ ...m, content: `${m.content}${delta}` }));
+              }
+              break;
+            }
+            case "sources": {
+              if (Array.isArray(payload.sources)) {
+                const sources = payload.sources as SourceRef[];
+                patchAssistant((m) => ({ ...m, sources }));
+              }
+              break;
+            }
+            case "places": {
+              if (Array.isArray(payload.places)) {
+                const places = payload.places as PlaceCard[];
+                patchAssistant((m) => ({ ...m, places }));
+              }
+              break;
+            }
+            case "clarification": {
+              const clarification = payload.clarification as ClarificationRequest | undefined;
+              const nextId =
+                typeof payload.messageId === "string" && payload.messageId
+                  ? payload.messageId
+                  : assistantId;
+              const prevId = assistantId;
+              assistantId = nextId;
+              setMessagesByTrip((prev) => ({
+                ...prev,
+                [targetTripId]: (prev[targetTripId] ?? []).map((m) =>
+                  m.id === prevId
+                    ? { ...m, id: nextId, clarification }
+                    : m,
+                ),
+              }));
+              setStreamingMsgIdByTrip((prev) => ({ ...prev, [targetTripId]: nextId }));
+              break;
+            }
+            case "proposal": {
+              const proposal = payload.proposal as PatchProposal | undefined;
+              const warnings = Array.isArray(payload.warnings)
+                ? (payload.warnings as string[])
+                : undefined;
+              const nextId =
+                typeof payload.messageId === "string" && payload.messageId
+                  ? payload.messageId
+                  : assistantId;
+              const prevId = assistantId;
+              assistantId = nextId;
+              setMessagesByTrip((prev) => ({
+                ...prev,
+                [targetTripId]: (prev[targetTripId] ?? []).map((m) =>
+                  m.id === prevId
+                    ? { ...m, id: nextId, proposal, warnings }
+                    : m,
+                ),
+              }));
+              setStreamingMsgIdByTrip((prev) => ({ ...prev, [targetTripId]: nextId }));
+              break;
+            }
+            case "done": {
+              const finalId =
+                typeof payload.messageId === "string" && payload.messageId
+                  ? payload.messageId
+                  : assistantId;
+              if (finalId !== assistantId) {
+                const prevId = assistantId;
+                assistantId = finalId;
+                setMessagesByTrip((prev) => ({
+                  ...prev,
+                  [targetTripId]: (prev[targetTripId] ?? []).map((m) =>
+                    m.id === prevId ? { ...m, id: finalId } : m,
+                  ),
+                }));
+              }
+              loadedTripsRef.current.add(targetTripId);
+              break;
+            }
+            case "error": {
+              const message =
+                typeof payload.message === "string" && payload.message
+                  ? payload.message
+                  : "AI 에이전트 요청 중 오류가 발생했습니다.";
+              setErrorByTrip((prev) => ({ ...prev, [targetTripId]: message }));
+              dropEmptyPlaceholder();
+              break;
+            }
+          }
+        };
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parsed = parseSseBuffer(buffer);
+          buffer = parsed.rest;
+          for (const evt of parsed.events) {
+            handleSseEvent(evt);
+          }
+        }
+
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+          const parsed = parseSseBuffer(`${buffer}\n\n`);
+          for (const evt of parsed.events) {
+            handleSseEvent(evt);
+          }
+        }
+
+        // Fill fallback summary if backend ended without text delta (matches server fallback).
+        setMessagesByTrip((prev) => ({
+          ...prev,
+          [targetTripId]: (prev[targetTripId] ?? []).map((m) => {
+            if (m.id !== assistantId || m.content) return m;
+            if (m.clarification?.question) return { ...m, content: m.clarification.question };
+            if (m.proposal?.summary) return { ...m, content: m.proposal.summary };
+            return m;
+          }),
+        }));
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") {
+          dropEmptyPlaceholder();
+          return;
+        }
+        dropEmptyPlaceholder();
+        setErrorByTrip((prev) => ({
+          ...prev,
+          [targetTripId]:
+            err instanceof Error ? err.message : "AI 에이전트 요청 중 오류가 발생했습니다.",
+        }));
+      } finally {
+        if (controllersRef.current.get(targetTripId) === controller) {
+          controllersRef.current.delete(targetTripId);
+        }
+        if (requestTripIdRef.current === targetTripId) {
+          requestTripIdRef.current = null;
+        }
+        setStreamingMsgIdByTrip((prev) => ({ ...prev, [targetTripId]: null }));
+      }
+    },
+    [isEditor, tripId],
+  );
+
+  const dismissProposal = useCallback(
+    async (messageId: string) => {
+      if (!isEditor || !tripId) return;
+      const targetTripId = tripId;
+      const res = await fetch(`/api/trips/${encodeURIComponent(targetTripId)}/chat`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messageId, status: "dismissed" }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        const message = data?.error || "제안 상태를 변경하지 못했습니다.";
+        setErrorByTrip((prev) => ({ ...prev, [targetTripId]: message }));
+        throw new Error(message);
+      }
+      setMessagesByTrip((prev) => ({
+        ...prev,
+        [targetTripId]: (prev[targetTripId] ?? []).map((m) =>
+          m.id === messageId && m.proposal
+            ? { ...m, proposal: { ...m.proposal, status: "dismissed" } }
+            : m,
+        ),
+      }));
+    },
+    [isEditor, tripId],
+  );
+
+  const markProposalApplied = useCallback((targetTripId: string, messageId: string) => {
+    setMessagesByTrip((prev) => ({
+      ...prev,
+      [targetTripId]: (prev[targetTripId] ?? []).map((m) =>
+        m.id === messageId && m.proposal
+          ? { ...m, proposal: { ...m.proposal, status: "applied" } }
+          : m,
+      ),
+    }));
+  }, []);
+
+  const clear = useCallback(async () => {
+    if (!isEditor || !tripId) return;
+    const targetTripId = tripId;
+    controllersRef.current.get(targetTripId)?.abort();
+    controllersRef.current.delete(targetTripId);
+    const res = await fetch(`/api/trips/${encodeURIComponent(targetTripId)}/chat`, {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      const message = data?.error || "대화 내역을 비우지 못했습니다.";
+      setErrorByTrip((prev) => ({ ...prev, [targetTripId]: message }));
+      throw new Error(message);
+    }
+    setMessagesByTrip((prev) => ({ ...prev, [targetTripId]: [] }));
+    setErrorByTrip((prev) => ({ ...prev, [targetTripId]: "" }));
+  }, [isEditor, tripId]);
+
+  const messages = tripId ? (messagesByTrip[tripId] ?? []) : [];
+  const loading = tripId ? Boolean(loadingByTrip[tripId]) : false;
+  const streamingMessageId = tripId ? (streamingMsgIdByTrip[tripId] ?? null) : null;
+  const streaming = Boolean(streamingMessageId);
+  const error = tripId ? (errorByTrip[tripId] ?? "") : "";
+
+  return {
+    messages,
+    loading,
+    streaming,
+    streamingMessageId,
+    error,
+    sendMessage,
+    dismissProposal,
+    markProposalApplied,
+    clear,
+  };
+}

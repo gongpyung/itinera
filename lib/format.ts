@@ -83,3 +83,29 @@ export function safeHeroUrl(value: unknown): string {
     return "";
   }
 }
+
+export function parseLocationHash(rawHash: string): {
+  tripId?: string;
+  dayId?: string;
+  stopId?: string;
+} {
+  try {
+    const cleaned = rawHash.replace(/^#\/?/, "");
+    if (!cleaned) return {};
+    const parts = cleaned.split("/").map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    });
+    const [tripId, dayId, stopId] = parts;
+    return {
+      tripId: tripId || undefined,
+      dayId: dayId || undefined,
+      stopId: stopId || undefined,
+    };
+  } catch {
+    return {};
+  }
+}

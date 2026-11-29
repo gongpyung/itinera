@@ -1,0 +1,142 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { parseLocationHash } from "@/lib/format";
+import type { Trip } from "@/lib/types";
+import { parseSseBuffer } from "@/lib/useAgentChat";
+import {
+  findTouchedStopIds,
+  readLocalVisited,
+  visitedLocalKey,
+  writeLocalVisited,
+} from "@/lib/useTrips";
+
+const sampleTrip: Trip = {
+  id: "trip-1",
+  title: "삿포로",
+  destination: "삿포로",
+  eyebrow: "12월 17일 - 18일",
+  startDate: "2026-12-17",
+  endDate: "2026-12-18",
+  heroImage: "",
+  theme: "airbnb",
+  visited: [],
+  version: 1,
+  createdAt: "2026-11-01T00:00:00.000Z",
+  updatedAt: "2026-11-01T00:00:00.000Z",
+  hotel: { name: "Hotel", displayName: "호텔", query: "Hotel" },
+  days: [
+    {
+      id: "d1",
+      date: "2026-12-17",
+      title: "1일차",
+      summary: "",
+      travelMode: "walking",
+      stops: [
+        {
+          id: "s1",
+          time: "10:00",
+          name: "오도리 공원",
+          category: "관광",
+          query: "Odori Park",
+          note: "",
+          tags: [],
+        },
+        {
+          id: "s2",
+          time: "12:00",
+          name: "스스키노",
+          category: "식사",
+          query: "Susukino",
+          note: "",
+          tags: [],
+        },
+      ],
+    },
+  ],
+};
+
+describe("client helpers", () => {
+  afterEach(() => {
+    delete (globalThis as { window?: unknown }).window;
+  });
+
+  it("parses deep-link hashes and recovers safely from malformed URI encoding", () => {
+    expect(parseLocationHash("#/trip-1/d1/s2")).toEqual({
+      tripId: "trip-1",
+      dayId: "d1",
+      stopId: "s2",
+    });
+    expect(parseLocationHash("#/%EA%B0%80/%EB%82%98")).toEqual({
+      tripId: "가",
+      dayId: "나",
+      stopId: undefined,
+    });
+    expect(parseLocationHash("#/%E0%A4%A/d1/s1")).toEqual({
+      tripId: "%E0%A4%A",
+      dayId: "d1",
+      stopId: "s1",
+    });
+    expect(parseLocationHash("")).toEqual({});
+  });
+
+  it("parses chunked SSE frames including CRLF and incomplete trailing data", () => {
+    const chunk1 =
+      'event: step\r\ndata: {"id":"st1","label":"검색 중","status":"running"}\r\n\r\n' +
+      'event: delta\ndata: {"text":"안녕';
+    const first = parseSseBuffer(chunk1);
+    expect(first.events).toEqual([
+      { event: "step", data: { id: "st1", label: "검색 중", status: "running" } },
+    ]);
+    expect(first.rest).toBe('event: delta\ndata: {"text":"안녕');
+
+    const second = parseSseBuffer(
+      `${first.rest}하세요"}\n\n: keepalive\n\nevent: done\ndata: {"messageId":"msg-9"}\n\n`,
+    );
+    expect(second.events).toEqual([
+      { event: "delta", data: { text: "안녕하세요" } },
+      { event: "done", data: { messageId: "msg-9" } },
+    ]);
+    expect(second.rest).toBe("");
+  });
+
+  it("detects added, updated, and reordered stop IDs between trip snapshots", () => {
+    const nextTrip: Trip = {
+      ...sampleTrip,
+      days: [
+        {
+          ...sampleTrip.days[0],
+          stops: [
+            sampleTrip.days[0].stops[1], // moved s2 to index 0
+            { ...sampleTrip.days[0].stops[0], note: "수정됨" }, // updated & moved s1
+            {
+              id: "s3",
+              time: "15:00",
+              name: "모이와야마",
+              category: "전망",
+              query: "Mount Moiwa",
+              note: "",
+              tags: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    expect(findTouchedStopIds(sampleTrip, nextTrip)).toEqual(["s2", "s1", "s3"]);
+    expect(findTouchedStopIds(sampleTrip, sampleTrip)).toEqual([]);
+  });
+
+  it("reads and writes read-only visited state in localStorage safely", () => {
+    const store = new Map<string, string>();
+    (globalThis as { window?: unknown }).window = {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+      },
+    };
+
+    expect(readLocalVisited("trip-1")).toBeNull();
+    writeLocalVisited("trip-1", ["d1:s1"]);
+    expect(store.get(visitedLocalKey("trip-1"))).toBe('["d1:s1"]');
+    expect(readLocalVisited("trip-1")).toEqual(["d1:s1"]);
+  });
+});

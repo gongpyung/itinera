@@ -1,0 +1,506 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { TripFormValues } from "@/components/TripDialog";
+import { newId } from "@/lib/ids";
+import type { Op, Trip } from "@/lib/types";
+
+export function visitedLocalKey(tripId: string): string {
+  return `itinera.visited.local.${tripId}`;
+}
+
+export function visitedStopKey(dayId: string, stopId: string): string {
+  return `${dayId}:${stopId}`;
+}
+
+export function readLocalVisited(tripId: string): string[] | null {
+  if (typeof window === "undefined" || !tripId) return null;
+  try {
+    const raw = window.localStorage.getItem(visitedLocalKey(tripId));
+    if (raw === null) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.filter((item): item is string => typeof item === "string");
+  } catch {
+    return null;
+  }
+}
+
+export function writeLocalVisited(tripId: string, visited: string[]): void {
+  if (typeof window === "undefined" || !tripId) return;
+  try {
+    window.localStorage.setItem(visitedLocalKey(tripId), JSON.stringify(visited));
+  } catch {
+    // Ignore storage quota or private mode errors.
+  }
+}
+
+/** Identifies stop IDs created, modified, or reordered between two trip snapshots. */
+export function findTouchedStopIds(prevTrip: Trip, nextTrip: Trip): string[] {
+  const prevMap = new Map<string, { dayId: string; index: number; sig: string }>();
+  for (const day of prevTrip.days) {
+    day.stops.forEach((stop, index) => {
+      prevMap.set(stop.id, { dayId: day.id, index, sig: JSON.stringify(stop) });
+    });
+  }
+
+  const touched: string[] = [];
+  for (const day of nextTrip.days) {
+    day.stops.forEach((stop, index) => {
+      const prev = prevMap.get(stop.id);
+      if (
+        !prev ||
+        prev.dayId !== day.id ||
+        prev.index !== index ||
+        prev.sig !== JSON.stringify(stop)
+      ) {
+        touched.push(stop.id);
+      }
+    });
+  }
+  return touched;
+}
+
+async function readJsonSafe<T>(res: Response): Promise<(T & { error?: string }) | null> {
+  return (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+}
+
+export function useTrips() {
+  const [trips, setTrips] = useState<Trip[]>([]);
+  const [activeTripId, setActiveTripId] = useState("");
+  const [isEditor, setIsEditor] = useState(false);
+  const [authConfigured, setAuthConfigured] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [error, setError] = useState("");
+  const [undoCounts, setUndoCounts] = useState<Record<string, number>>({});
+  const [localVisitedByTrip, setLocalVisitedByTrip] = useState<Record<string, string[]>>({});
+
+  const tripsRef = useRef<Trip[]>([]);
+  tripsRef.current = trips;
+
+  const activeTrip = trips.find((t) => t.id === activeTripId) ?? trips[0] ?? null;
+
+  const withBusy = useCallback(async <T,>(task: () => Promise<T>): Promise<T> => {
+    setPendingCount((count) => count + 1);
+    try {
+      return await task();
+    } finally {
+      setPendingCount((count) => Math.max(0, count - 1));
+    }
+  }, []);
+
+  const refreshTrips = useCallback(async (): Promise<Trip[]> => {
+    const res = await fetch("/api/trips", { cache: "no-store" });
+    const data = await readJsonSafe<{ trips?: Trip[] }>(res);
+    if (!res.ok || !Array.isArray(data?.trips)) {
+      throw new Error(data?.error || "여행 목록을 불러오지 못했습니다.");
+    }
+    const nextTrips = data.trips;
+    setTrips(nextTrips);
+    setActiveTripId((prev) =>
+      prev && nextTrips.some((t) => t.id === prev) ? prev : (nextTrips[0]?.id ?? ""),
+    );
+    return nextTrips;
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+
+    Promise.all([
+      fetch("/api/auth/session", { cache: "no-store" }).then((res) =>
+        readJsonSafe<{ isEditor?: boolean; configured?: boolean }>(res),
+      ),
+      fetch("/api/trips", { cache: "no-store" }).then(async (res) => ({
+        ok: res.ok,
+        data: await readJsonSafe<{ trips?: Trip[] }>(res),
+      })),
+    ])
+      .then(([sessionData, tripsResult]) => {
+        if (cancelled) return;
+        setIsEditor(Boolean(sessionData?.isEditor));
+        setAuthConfigured(sessionData?.configured !== false);
+        if (!tripsResult.ok || !Array.isArray(tripsResult.data?.trips)) {
+          throw new Error(tripsResult.data?.error || "여행 목록을 불러오지 못했습니다.");
+        }
+        const loaded = tripsResult.data.trips;
+        setTrips(loaded);
+        setActiveTripId((prev) =>
+          prev && loaded.some((t) => t.id === prev) ? prev : (loaded[0]?.id ?? ""),
+        );
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "초기 데이터를 불러오지 못했습니다.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isEditor || !activeTrip?.id) return;
+    const saved = readLocalVisited(activeTrip.id);
+    if (saved !== null) {
+      setLocalVisitedByTrip((prev) => ({ ...prev, [activeTrip.id]: saved }));
+    }
+  }, [isEditor, activeTrip?.id]);
+
+  const handleApiError = useCallback(
+    async (res: Response, fallback: string): Promise<never> => {
+      const data = await readJsonSafe<Record<string, unknown>>(res);
+      if (res.status === 401) {
+        setIsEditor(false);
+      }
+      if (res.status === 409) {
+        await refreshTrips().catch(() => undefined);
+      }
+      const message =
+        typeof data?.error === "string" && data.error ? data.error : fallback;
+      setError(message);
+      throw new Error(message);
+    },
+    [refreshTrips],
+  );
+
+  const unlock = useCallback(
+    async (passcode: string): Promise<{ ok: boolean; error?: string }> => {
+      const res = await fetch("/api/auth/unlock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passcode }),
+      });
+      const data = await readJsonSafe<{ isEditor?: boolean }>(res);
+      if (!res.ok || !data?.isEditor) {
+        return {
+          ok: false,
+          error: data?.error || "편집 비밀번호가 맞지 않습니다.",
+        };
+      }
+      setIsEditor(true);
+      setError("");
+      await refreshTrips().catch(() => undefined);
+      return { ok: true };
+    },
+    [refreshTrips],
+  );
+
+  const lock = useCallback(async () => {
+    await withBusy(async () => {
+      await fetch("/api/auth/lock", { method: "POST" });
+      setIsEditor(false);
+    });
+  }, [withBusy]);
+
+  const createTrip = useCallback(
+    async (values: TripFormValues): Promise<Trip> =>
+      withBusy(async () => {
+        const res = await fetch("/api/trips", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(values),
+        });
+        if (!res.ok) return handleApiError(res, "여행을 생성하지 못했습니다.");
+        const data = await readJsonSafe<{ trip?: Trip }>(res);
+        if (!data?.trip) throw new Error("생성된 여행 응답이 올바르지 않습니다.");
+        const created = data.trip;
+        setTrips((prev) => [...prev, created]);
+        setActiveTripId(created.id);
+        setUndoCounts((prev) => ({ ...prev, [created.id]: 0 }));
+        setError("");
+        return created;
+      }),
+    [handleApiError, withBusy],
+  );
+
+  const updateTripMeta = useCallback(
+    async (tripId: string, values: TripFormValues): Promise<Trip> =>
+      withBusy(async () => {
+        const current = tripsRef.current.find((t) => t.id === tripId);
+        if (!current) throw new Error("여행을 찾을 수 없습니다.");
+
+        const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            expectedVersion: current.version,
+            ...values,
+          }),
+        });
+        if (!res.ok) return handleApiError(res, "여행 정보를 저장하지 못했습니다.");
+        const data = await readJsonSafe<{ trip?: Trip }>(res);
+        if (!data?.trip) throw new Error("수정된 여행 응답이 올바르지 않습니다.");
+        const updated = data.trip;
+        setTrips((prev) => prev.map((t) => (t.id === tripId ? updated : t)));
+        setUndoCounts((prev) => ({ ...prev, [tripId]: (prev[tripId] ?? 0) + 1 }));
+        setError("");
+        return updated;
+      }),
+    [handleApiError, withBusy],
+  );
+
+  const duplicateTrip = useCallback(
+    async (tripId: string): Promise<Trip> =>
+      withBusy(async () => {
+        const source = tripsRef.current.find((t) => t.id === tripId);
+        if (!source) throw new Error("복제할 여행을 찾을 수 없습니다.");
+
+        const now = new Date().toISOString();
+        const cloned: Trip = {
+          ...source,
+          id: newId("trip"),
+          title: `${source.title} (사본)`,
+          visited: [],
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+          days: source.days.map((day) => ({
+            ...day,
+            id: newId("day"),
+            stops: day.stops.map((stop) => ({
+              ...stop,
+              id: newId("stop"),
+              tags: [...stop.tags],
+            })),
+          })),
+        };
+
+        const res = await fetch("/api/trips", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ importTrips: [cloned] }),
+        });
+        if (!res.ok) return handleApiError(res, "여행을 복제하지 못했습니다.");
+        const data = await readJsonSafe<{ trips?: Trip[] }>(res);
+        const created = data?.trips?.[0];
+        if (!created) throw new Error("복제된 여행 응답이 올바르지 않습니다.");
+        setTrips((prev) => [...prev, created]);
+        setActiveTripId(created.id);
+        setUndoCounts((prev) => ({ ...prev, [created.id]: 0 }));
+        setError("");
+        return created;
+      }),
+    [handleApiError, withBusy],
+  );
+
+  const deleteTrip = useCallback(
+    async (tripId: string): Promise<void> =>
+      withBusy(async () => {
+        const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}`, {
+          method: "DELETE",
+        });
+        if (!res.ok) return handleApiError(res, "여행을 삭제하지 못했습니다.");
+        setTrips((prev) => {
+          const remaining = prev.filter((t) => t.id !== tripId);
+          setActiveTripId((curr) =>
+            curr === tripId ? (remaining[0]?.id ?? "") : curr,
+          );
+          return remaining;
+        });
+        setUndoCounts((prev) => {
+          const next = { ...prev };
+          delete next[tripId];
+          return next;
+        });
+        setError("");
+      }),
+    [handleApiError, withBusy],
+  );
+
+  const importTrips = useCallback(
+    async (rawTrips: unknown[]): Promise<Trip[]> =>
+      withBusy(async () => {
+        const res = await fetch("/api/trips", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ importTrips: rawTrips }),
+        });
+        if (!res.ok) return handleApiError(res, "여행 데이터를 불러오지 못했습니다.");
+        const data = await readJsonSafe<{ trips?: Trip[] }>(res);
+        const added = data?.trips ?? [];
+        if (added.length === 0) throw new Error("가져올 수 있는 여행 데이터가 없습니다.");
+        setTrips((prev) => [...prev, ...added]);
+        setActiveTripId(added[0].id);
+        setError("");
+        return added;
+      }),
+    [handleApiError, withBusy],
+  );
+
+  const applyOps = useCallback(
+    async (
+      tripId: string,
+      ops: Op[],
+      options?: { label?: string; proposalMessageId?: string },
+    ): Promise<{ trip: Trip; applied: number; warnings: string[]; touchedStopIds: string[] }> =>
+      withBusy(async () => {
+        const current = tripsRef.current.find((t) => t.id === tripId);
+        if (!current) throw new Error("여행을 찾을 수 없습니다.");
+
+        const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}/apply`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            expectedVersion: current.version,
+            ops,
+            label: options?.label,
+            proposalMessageId: options?.proposalMessageId,
+          }),
+        });
+        if (!res.ok) return handleApiError(res, "일정을 반영하지 못했습니다.");
+        const data = await readJsonSafe<{
+          trip?: Trip;
+          applied?: number;
+          warnings?: string[];
+        }>(res);
+        if (!data?.trip) throw new Error("반영된 일정 응답이 올바르지 않습니다.");
+        const updated = data.trip;
+        const applied = data.applied ?? 0;
+        const touchedStopIds = findTouchedStopIds(current, updated);
+
+        setTrips((prev) => prev.map((t) => (t.id === tripId ? updated : t)));
+        if (applied > 0) {
+          setUndoCounts((prev) => ({ ...prev, [tripId]: (prev[tripId] ?? 0) + 1 }));
+        }
+        setError("");
+        return {
+          trip: updated,
+          applied,
+          warnings: data.warnings ?? [],
+          touchedStopIds,
+        };
+      }),
+    [handleApiError, withBusy],
+  );
+
+  const undo = useCallback(
+    async (tripId: string): Promise<{ trip: Trip; label: string; touchedStopIds: string[] }> =>
+      withBusy(async () => {
+        const current = tripsRef.current.find((t) => t.id === tripId);
+        const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}/undo`, {
+          method: "POST",
+        });
+        if (res.status === 404) {
+          setUndoCounts((prev) => ({ ...prev, [tripId]: 0 }));
+          const data = await readJsonSafe<Record<string, unknown>>(res);
+          const message =
+            typeof data?.error === "string" ? data.error : "되돌릴 변경 이력이 없습니다.";
+          throw new Error(message);
+        }
+        if (!res.ok) return handleApiError(res, "되돌리기에 실패했습니다.");
+        const data = await readJsonSafe<{ trip?: Trip; label?: string }>(res);
+        if (!data?.trip) throw new Error("되돌리기 응답이 올바르지 않습니다.");
+        const restored = data.trip;
+        const touchedStopIds = current ? findTouchedStopIds(current, restored) : [];
+
+        setTrips((prev) => prev.map((t) => (t.id === tripId ? restored : t)));
+        setUndoCounts((prev) => ({
+          ...prev,
+          [tripId]: Math.max(0, (prev[tripId] ?? 1) - 1),
+        }));
+        setError("");
+        return {
+          trip: restored,
+          label: data.label || "최근 변경",
+          touchedStopIds,
+        };
+      }),
+    [handleApiError, withBusy],
+  );
+
+  const getVisited = useCallback(
+    (trip: Trip | null): string[] => {
+      if (!trip) return [];
+      if (isEditor) return trip.visited;
+      return localVisitedByTrip[trip.id] ?? trip.visited;
+    },
+    [isEditor, localVisitedByTrip],
+  );
+
+  const toggleVisited = useCallback(
+    async (tripId: string, dayId: string, stopId: string): Promise<void> => {
+      const trip = tripsRef.current.find((t) => t.id === tripId);
+      if (!trip) return;
+      const key = visitedStopKey(dayId, stopId);
+
+      if (!isEditor) {
+        const base = localVisitedByTrip[tripId] ?? readLocalVisited(tripId) ?? trip.visited;
+        const next = base.includes(key)
+          ? base.filter((item) => item !== key)
+          : [...base, key];
+        writeLocalVisited(tripId, next);
+        setLocalVisitedByTrip((prev) => ({ ...prev, [tripId]: next }));
+        return;
+      }
+
+      const prevVisited = trip.visited;
+      const nextVisited = prevVisited.includes(key)
+        ? prevVisited.filter((item) => item !== key)
+        : [...prevVisited, key];
+
+      setTrips((prev) =>
+        prev.map((t) => (t.id === tripId ? { ...t, visited: nextVisited } : t)),
+      );
+
+      try {
+        const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}/visited`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ visited: nextVisited }),
+        });
+        if (!res.ok) {
+          setTrips((prev) =>
+            prev.map((t) => (t.id === tripId ? { ...t, visited: prevVisited } : t)),
+          );
+          await handleApiError(res, "방문 체크를 저장하지 못했습니다.");
+          return;
+        }
+        const data = await readJsonSafe<{ trip?: Trip }>(res);
+        if (data?.trip) {
+          setTrips((prev) => prev.map((t) => (t.id === tripId ? data.trip! : t)));
+        }
+      } catch (err) {
+        setTrips((prev) =>
+          prev.map((t) => (t.id === tripId ? { ...t, visited: prevVisited } : t)),
+        );
+        throw err;
+      }
+    },
+    [handleApiError, isEditor, localVisitedByTrip],
+  );
+
+  const canUndo = activeTrip ? (undoCounts[activeTrip.id] ?? 0) > 0 : false;
+
+  return {
+    trips,
+    activeTripId: activeTrip?.id ?? "",
+    activeTrip,
+    setActiveTripId,
+    isEditor,
+    authConfigured,
+    loading,
+    busy: pendingCount > 0,
+    error,
+    clearError: () => setError(""),
+    canUndo,
+    refreshTrips,
+    unlock,
+    lock,
+    createTrip,
+    updateTripMeta,
+    duplicateTrip,
+    deleteTrip,
+    importTrips,
+    applyOps,
+    undo,
+    getVisited,
+    toggleVisited,
+  };
+}
