@@ -6,6 +6,7 @@ const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const RATE_WINDOW_MS = 15 * 60 * 1000;
 const RATE_MAX_FAILURES = 5;
 
+// shortcut: in-memory per-instance rate limit; upgrade to Redis/KV if multi-region strictness is needed
 const failureMap = new Map<string, number[]>();
 
 export function isAuthConfigured(): boolean {
@@ -54,13 +55,20 @@ export function verifySessionToken(token: string | undefined, nowMs = Date.now()
 }
 
 export function getClientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0].trim() || "unknown";
-  return request.headers.get("x-real-ip")?.trim() || "unknown";
+  const vercelIp = request.headers.get("x-vercel-forwarded-for")?.split(",")[0].trim();
+  if (vercelIp) return vercelIp;
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0].trim();
+  return forwarded || "unknown";
 }
 
 export function checkUnlockRateLimit(ip: string, nowMs = Date.now()): { allowed: boolean; retryAfterSec: number } {
   const recent = (failureMap.get(ip) ?? []).filter((ts) => nowMs - ts < RATE_WINDOW_MS);
+  if (recent.length === 0) {
+    failureMap.delete(ip);
+    return { allowed: true, retryAfterSec: 0 };
+  }
   failureMap.set(ip, recent);
   if (recent.length < RATE_MAX_FAILURES) return { allowed: true, retryAfterSec: 0 };
   const oldest = recent[0];
@@ -70,7 +78,21 @@ export function checkUnlockRateLimit(ip: string, nowMs = Date.now()): { allowed:
 export function recordUnlockFailure(ip: string, nowMs = Date.now()): void {
   const recent = (failureMap.get(ip) ?? []).filter((ts) => nowMs - ts < RATE_WINDOW_MS);
   recent.push(nowMs);
+  failureMap.delete(ip);
   failureMap.set(ip, recent);
+  if (failureMap.size > 500) {
+    for (const [key, timestamps] of failureMap) {
+      const active = timestamps.filter((ts) => nowMs - ts < RATE_WINDOW_MS);
+      if (active.length === 0) failureMap.delete(key);
+      else failureMap.set(key, active);
+    }
+    if (failureMap.size > 1000) {
+      for (const key of failureMap.keys()) {
+        if (failureMap.size <= 1000) break;
+        failureMap.delete(key);
+      }
+    }
+  }
 }
 
 export function clearUnlockFailures(ip: string): void {

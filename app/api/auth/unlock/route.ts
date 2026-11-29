@@ -27,14 +27,20 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: { passcode?: unknown };
+  let body: unknown;
   try {
-    body = (await request.json()) as { passcode?: unknown };
+    body = await request.json();
   } catch {
     return NextResponse.json({ error: "요청 형식이 올바르지 않습니다." }, { status: 400 });
   }
 
-  const passcode = typeof body.passcode === "string" ? body.passcode : "";
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "요청 형식이 올바르지 않습니다." }, { status: 400 });
+  }
+
+  const passcode = typeof (body as { passcode?: unknown }).passcode === "string"
+    ? (body as { passcode: string }).passcode
+    : "";
   if (!verifyPasscode(passcode)) {
     recordUnlockFailure(ip);
     return NextResponse.json({ error: "편집 비밀번호가 맞지 않습니다." }, { status: 401 });
