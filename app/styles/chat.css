@@ -10,9 +10,7 @@ textarea:focus-visible {
 /* ---------- Top Utility Bar ---------- */
 
 .utility-bar {
-  position: sticky;
-  top: 0;
-  z-index: 30;
+  position: relative;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
@@ -103,6 +101,7 @@ textarea:focus-visible {
 .utility-bar__tools {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-1);
 }
 
@@ -521,7 +520,8 @@ textarea:focus-visible {
   border-radius: 50%;
 }
 
-.btn {
+.btn,
+.proposal-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -542,33 +542,39 @@ textarea:focus-visible {
     color 0.16s ease;
 }
 
-.btn:hover:not(:disabled) {
+.btn:hover:not(:disabled),
+.proposal-btn:hover:not(:disabled) {
   border-color: var(--line-strong);
   background: var(--surface-soft);
 }
 
-.btn:disabled {
+.btn:disabled,
+.proposal-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
 
-.btn--primary {
+.btn--primary,
+.proposal-btn--primary {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
 }
 
-.btn--primary:hover:not(:disabled) {
+.btn--primary:hover:not(:disabled),
+.proposal-btn--primary:hover:not(:disabled) {
   border-color: var(--accent-dark);
   background: var(--accent-dark);
 }
 
-.btn--ghost {
+.btn--ghost,
+.proposal-btn--ghost {
   border-color: transparent;
   background: var(--surface-soft);
 }
 
-.btn--ghost:hover:not(:disabled) {
+.btn--ghost:hover:not(:disabled),
+.proposal-btn--ghost:hover:not(:disabled) {
   background: var(--surface-muted);
 }
 
@@ -686,29 +692,37 @@ textarea:focus-visible {
   max-width: min(520px, calc(100vw - 32px));
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--ink);
-  color: var(--on-accent);
-  box-shadow: var(--shadow-elevated);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow:
+    0 2px 6px rgba(34, 34, 34, 0.06),
+    0 12px 28px rgba(34, 34, 34, 0.1),
+    0 24px 48px rgba(34, 34, 34, 0.08);
   font-size: 0.88rem;
   font-weight: 700;
   transform: translateX(-50%);
 }
 
 .toast__action {
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 var(--space-3);
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  border: 1px solid var(--line);
   border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--on-accent);
+  background: var(--surface-soft);
+  color: var(--accent-dark);
   cursor: pointer;
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   font-weight: 800;
+  white-space: nowrap;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease;
 }
 
 .toast__action:hover {
-  background: rgba(255, 255, 255, 0.14);
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 /* ---------- Pickle-Style AI Agent Panel ---------- */
@@ -819,7 +833,8 @@ textarea:focus-visible {
   gap: 4px;
 }
 
-.chat-panel__icon-btn {
+.chat-panel__icon-btn,
+.icon-button {
   display: inline-grid;
   place-items: center;
   min-width: 44px;
@@ -834,7 +849,8 @@ textarea:focus-visible {
   font-weight: 800;
 }
 
-.chat-panel__icon-btn:hover:not(:disabled) {
+.chat-panel__icon-btn:hover:not(:disabled),
+.icon-button:hover:not(:disabled) {
   background: var(--surface-soft);
   color: var(--ink);
 }
@@ -1092,13 +1108,13 @@ textarea:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 30px;
-  padding: 2px var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--info);
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   font-weight: 700;
 }
 
@@ -1259,6 +1275,22 @@ textarea:focus-visible {
 
 /* ---------- Responsive Overrides for v2 Chrome ---------- */
 
+@media (max-width: 1460px) {
+  .app-shell.chat-open .utility-bar__inner {
+    flex-wrap: wrap;
+  }
+
+  .app-shell.chat-open .utility-bar__left {
+    width: 100%;
+  }
+
+  .app-shell.chat-open .utility-bar__right {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+}
+
 @media (max-width: 1024px) {
   .utility-bar__inner {
     flex-wrap: wrap;
@@ -1303,6 +1335,8 @@ textarea:focus-visible {
   .stop-edit-btn,
   .theme-option,
   .btn,
+  .proposal-btn,
+  .toast__action,
   .clarify-option {
     transition: none !important;
   }
