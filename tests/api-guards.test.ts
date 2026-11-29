@@ -1,0 +1,229 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ConflictError, NotFoundError } from "@/lib/db/trips";
+import { SEED_TRIPS } from "@/lib/seed";
+
+const { mockIsEditorRequest, mockTripsRepo, mockChatRepo } = vi.hoisted(() => ({
+  mockIsEditorRequest: vi.fn(),
+  mockTripsRepo: {
+    listTrips: vi.fn(),
+    getTrip: vi.fn(),
+    createTrip: vi.fn(),
+    importTrips: vi.fn(),
+    updateTripMeta: vi.fn(),
+    deleteTrip: vi.fn(),
+    applyTripOps: vi.fn(),
+    undoTrip: vi.fn(),
+    updateVisited: vi.fn(),
+    createShareLink: vi.fn(),
+    listShareLinks: vi.fn(),
+    revokeShareLink: vi.fn(),
+    getTripByShareToken: vi.fn(),
+  },
+  mockChatRepo: {
+    listMessages: vi.fn(),
+    updateProposalStatus: vi.fn(),
+    clearMessages: vi.fn(),
+  },
+}));
+
+vi.mock("@/lib/auth", () => ({
+  isEditorRequest: mockIsEditorRequest,
+}));
+
+vi.mock("@/lib/db/trips", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db/trips")>();
+  return {
+    ...actual,
+    defaultTripsRepo: () => mockTripsRepo,
+  };
+});
+
+vi.mock("@/lib/db/chat", () => ({
+  defaultChatRepo: () => mockChatRepo,
+}));
+
+import { GET as getTrips, POST as createTrip } from "@/app/api/trips/route";
+import { PATCH as updateTrip, DELETE as deleteTrip } from "@/app/api/trips/[id]/route";
+import { POST as applyPatch } from "@/app/api/trips/[id]/apply/route";
+import { POST as undoTrip } from "@/app/api/trips/[id]/undo/route";
+import { PATCH as saveVisited } from "@/app/api/trips/[id]/visited/route";
+import {
+  GET as listShareLinks,
+  POST as createShareLink,
+  DELETE as revokeShareLink,
+} from "@/app/api/trips/[id]/share/route";
+import {
+  GET as getChat,
+  PATCH as patchChat,
+  DELETE as clearChat,
+} from "@/app/api/trips/[id]/chat/route";
+import { GET as getSharedTrip } from "@/app/api/share/[token]/route";
+
+const ctx = { params: Promise.resolve({ id: "trip-sapporo" }) };
+
+function makeJsonReq(method: string, rawBody?: string) {
+  return new Request("http://localhost/api/trips/trip-sapporo", {
+    method,
+    headers: rawBody !== undefined ? { "content-type": "application/json" } : undefined,
+    body: method === "GET" || method === "HEAD" ? undefined : rawBody,
+  });
+}
+
+describe("Mode 1 API auth guards and validation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("returns 401 when unauthenticated for all protected endpoints", async () => {
+    mockIsEditorRequest.mockResolvedValue(false);
+    const req = makeJsonReq("POST", JSON.stringify({}));
+
+    expect((await createTrip(req)).status).toBe(401);
+    expect((await updateTrip(req, ctx)).status).toBe(401);
+    expect((await deleteTrip(req, ctx)).status).toBe(401);
+    expect((await applyPatch(req, ctx)).status).toBe(401);
+    expect((await undoTrip(req, ctx)).status).toBe(401);
+    expect((await saveVisited(req, ctx)).status).toBe(401);
+    expect((await listShareLinks(req, ctx)).status).toBe(401);
+    expect((await createShareLink(req, ctx)).status).toBe(401);
+    expect((await revokeShareLink(req, ctx)).status).toBe(401);
+    expect((await getChat(req, ctx)).status).toBe(401);
+    expect((await patchChat(req, ctx)).status).toBe(401);
+    expect((await clearChat(req, ctx)).status).toBe(401);
+  });
+
+  it("returns 400 on null, array, primitive, or invalid JSON bodies across all POST/PATCH/DELETE JSON routes", async () => {
+    mockIsEditorRequest.mockResolvedValue(true);
+    const badPayloads = ["null", "[]", '"string"', "123", "{invalid-json"];
+
+    for (const payload of badPayloads) {
+      expect((await createTrip(makeJsonReq("POST", payload))).status).toBe(400);
+      expect((await updateTrip(makeJsonReq("PATCH", payload), ctx)).status).toBe(400);
+      expect((await applyPatch(makeJsonReq("POST", payload), ctx)).status).toBe(400);
+      expect((await saveVisited(makeJsonReq("PATCH", payload), ctx)).status).toBe(400);
+      expect((await revokeShareLink(makeJsonReq("DELETE", payload), ctx)).status).toBe(400);
+      expect((await patchChat(makeJsonReq("PATCH", payload), ctx)).status).toBe(400);
+    }
+  });
+
+  it("returns 409 on version conflicts and 404 when trip/revision/share token is missing", async () => {
+    mockIsEditorRequest.mockResolvedValue(true);
+    const sampleTrip = structuredClone(SEED_TRIPS[0]);
+    const dayId = sampleTrip.days[0].id;
+
+    mockTripsRepo.updateTripMeta.mockRejectedValueOnce(new ConflictError());
+    expect(
+      (await updateTrip(makeJsonReq("PATCH", JSON.stringify({ expectedVersion: 1, title: "X" })), ctx)).status,
+    ).toBe(409);
+
+    mockTripsRepo.updateTripMeta.mockRejectedValueOnce(new NotFoundError("not found"));
+    expect(
+      (await updateTrip(makeJsonReq("PATCH", JSON.stringify({ expectedVersion: 1, title: "X" })), ctx)).status,
+    ).toBe(404);
+
+    mockTripsRepo.deleteTrip.mockRejectedValueOnce(new ConflictError("last trip"));
+    expect((await deleteTrip(makeJsonReq("DELETE", "{}"), ctx)).status).toBe(409);
+
+    mockTripsRepo.getTrip.mockResolvedValueOnce(null);
+    expect(
+      (
+        await applyPatch(
+          makeJsonReq(
+            "POST",
+            JSON.stringify({ expectedVersion: 1, ops: [{ op: "set_theme", theme: "airbnb" }] }),
+          ),
+          ctx,
+        )
+      ).status,
+    ).toBe(404);
+
+    mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
+    mockTripsRepo.applyTripOps.mockRejectedValueOnce(new ConflictError());
+    expect(
+      (
+        await applyPatch(
+          makeJsonReq(
+            "POST",
+            JSON.stringify({
+              expectedVersion: 1,
+              ops: [{ op: "update_day", dayId, patch: { title: "Updated" } }],
+            }),
+          ),
+          ctx,
+        )
+      ).status,
+    ).toBe(409);
+
+    mockTripsRepo.undoTrip.mockRejectedValueOnce(new ConflictError());
+    expect((await undoTrip(makeJsonReq("POST", "{}"), ctx)).status).toBe(409);
+
+    mockTripsRepo.undoTrip.mockRejectedValueOnce(new NotFoundError("no revision"));
+    expect((await undoTrip(makeJsonReq("POST", "{}"), ctx)).status).toBe(404);
+
+    mockTripsRepo.updateVisited.mockRejectedValueOnce(new NotFoundError("missing"));
+    expect((await saveVisited(makeJsonReq("PATCH", JSON.stringify({ visited: ["a"] })), ctx)).status).toBe(404);
+
+    mockTripsRepo.getTripByShareToken.mockResolvedValueOnce(null);
+    expect((await getSharedTrip(makeJsonReq("GET"), { params: Promise.resolve({ token: "bad" }) })).status).toBe(
+      404,
+    );
+  });
+
+  it("handles public GET trips, public share token, and authenticated mutations cleanly", async () => {
+    const sampleTrip = structuredClone(SEED_TRIPS[0]);
+    mockTripsRepo.listTrips.mockResolvedValueOnce([sampleTrip]);
+    const listRes = await getTrips();
+    expect(listRes.status).toBe(200);
+    expect(await listRes.json()).toEqual({ trips: [sampleTrip] });
+
+    mockTripsRepo.getTripByShareToken.mockResolvedValueOnce(sampleTrip);
+    const shareGetRes = await getSharedTrip(makeJsonReq("GET"), {
+      params: Promise.resolve({ token: "valid-token" }),
+    });
+    expect(shareGetRes.status).toBe(200);
+    expect(await shareGetRes.json()).toEqual({ trip: sampleTrip });
+
+    mockIsEditorRequest.mockResolvedValue(true);
+    mockTripsRepo.createTrip.mockResolvedValueOnce(sampleTrip);
+    const createRes = await createTrip(
+      makeJsonReq("POST", JSON.stringify({ title: "Sapporo", startDate: "2026-12-01", endDate: "2026-12-03" })),
+    );
+    expect(createRes.status).toBe(201);
+
+    mockTripsRepo.getTrip.mockResolvedValueOnce(sampleTrip);
+    mockTripsRepo.applyTripOps.mockResolvedValueOnce({ trip: sampleTrip, applied: 1, warnings: [] });
+    const applyRes = await applyPatch(
+      makeJsonReq(
+        "POST",
+        JSON.stringify({
+          expectedVersion: sampleTrip.version,
+          ops: [{ op: "set_theme", theme: "airbnb" }],
+          proposalMessageId: "msg-1",
+        }),
+      ),
+      ctx,
+    );
+    expect(applyRes.status).toBe(200);
+    expect(mockChatRepo.updateProposalStatus).toHaveBeenCalledWith("trip-sapporo", "msg-1", "applied");
+
+    mockTripsRepo.listShareLinks.mockResolvedValueOnce([]);
+    expect((await listShareLinks(makeJsonReq("GET"), ctx)).status).toBe(200);
+    mockTripsRepo.createShareLink.mockResolvedValueOnce({
+      token: "tok-1",
+      tripId: "trip-sapporo",
+      createdAt: "2026-11-29T00:00:00Z",
+    });
+    expect((await createShareLink(makeJsonReq("POST"), ctx)).status).toBe(201);
+    mockTripsRepo.revokeShareLink.mockResolvedValueOnce(undefined);
+    expect((await revokeShareLink(makeJsonReq("DELETE", JSON.stringify({ token: "tok-1" })), ctx)).status).toBe(200);
+
+    mockChatRepo.listMessages.mockResolvedValueOnce([]);
+    expect((await getChat(makeJsonReq("GET"), ctx)).status).toBe(200);
+    mockChatRepo.updateProposalStatus.mockResolvedValueOnce(undefined);
+    expect(
+      (await patchChat(makeJsonReq("PATCH", JSON.stringify({ messageId: "msg-2", status: "dismissed" })), ctx)).status,
+    ).toBe(200);
+    mockChatRepo.clearMessages.mockResolvedValueOnce(undefined);
+    expect((await clearChat(makeJsonReq("DELETE"), ctx)).status).toBe(200);
+  });
+});
