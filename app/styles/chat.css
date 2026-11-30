@@ -1853,13 +1853,16 @@ textarea:focus-visible {
 }
 
 .source-card {
-  flex: 0 0 164px;
+  flex: 1 0 152px;
+  min-width: 152px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: 4px;
-  min-height: 54px;
-  padding: 9px 11px;
+  min-height: 68px;
+  padding: 12px 14px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--surface-soft);
   color: var(--ink);
   text-decoration: none;
