@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import type { ChatMessage, PatchProposal, Trip } from "@/lib/types";
 import { ActivityFeed } from "./ActivityFeed";
 import { ClarificationCard } from "./ClarificationCard";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 import { MarkdownContent } from "./MarkdownContent";
 import { PlaceCardView } from "./PlaceCardView";
 import { ProposalCard } from "./ProposalCard";
@@ -28,11 +28,11 @@ export type ChatPanelProps = {
   onUndo?: () => Promise<void> | void;
 };
 
-const SUGGESTIONS = [
-  "숙소 주변 현지인 맛집 찾아줘",
-  "오늘 동선 효율적으로 다듬어줘",
-  "비 오는 날 실내 대안 일정 추천해줘",
-  "영업시간 확인해서 겹치는 일정 점검해줘",
+const SUGGESTIONS: Array<{ label: string; prompt: string; icon: IconName }> = [
+  { label: "숙소 근처 맛집", prompt: "숙소 주변 현지인 맛집 찾아줘", icon: "utensils" },
+  { label: "오늘 동선 다듬기", prompt: "오늘 동선 효율적으로 다듬어줘", icon: "route" },
+  { label: "비 오는 날 대안", prompt: "비 오는 날 실내 대안 일정 추천해줘", icon: "cloudRain" },
+  { label: "영업시간 점검", prompt: "영업시간 확인해서 겹치는 일정 점검해줘", icon: "clock" },
 ];
 
 export function ChatPanel({
@@ -175,13 +175,8 @@ export function ChatPanel({
         }}
       >
         <div className="chat-panel__header">
-          <div>
-            <h2 className="chat-panel__title">AI 어시스턴트</h2>
-            <div className="chat-panel__caps" aria-label="연동 도구">
-              <span className="chat-panel__cap">Naver</span>
-              <span className="chat-panel__cap">Google</span>
-              <span className="chat-panel__cap">Places</span>
-            </div>
+          <div className="chat-panel__brand">
+            <h2 className="chat-panel__title">{trip ? trip.title : "AI 어시스턴트"}</h2>
           </div>
           <div className="chat-panel__header-actions">
             <button
@@ -189,15 +184,19 @@ export function ChatPanel({
               className="chat-panel__icon-btn"
               disabled={streaming || messages.length === 0}
               onClick={() => void onClear()}
+              aria-label="대화 지우기"
+              title="새 대화"
             >
-              대화 지우기
+              <Icon name="edit" size={17} />
             </button>
             <button
               type="button"
               className="chat-panel__icon-btn"
               onClick={handleClose}
+              aria-label="패널 접기"
+              title="패널 접기"
             >
-              패널 접기
+              <Icon name="close" size={18} />
             </button>
           </div>
         </div>
@@ -211,20 +210,19 @@ export function ChatPanel({
             <p className="empty-state">대화 내역을 불러오는 중...</p>
           ) : messages.length === 0 ? (
             <div className="chat-panel__empty">
-              <p style={{ margin: 0 }}>
-                {trip ? `${trip.title}` : "현재 여행"} 일정을 기준으로 장소 조사와
-                수정 제안을 만들어 드려요. 제안은 확인 후 버튼으로 직접 반영합니다.
-              </p>
+              <h3 className="chat-empty__heading">무엇을 도와드릴까요?</h3>
+              <p className="chat-empty__desc">장소 검증부터 동선 정리까지 바로 반영해 드려요</p>
               <div className="chat-panel__suggestions">
-                {SUGGESTIONS.map((suggestion) => (
+                {SUGGESTIONS.map((item) => (
                   <button
-                    key={suggestion}
+                    key={item.label}
                     type="button"
                     className="chat-suggestion"
                     disabled={streaming}
-                    onClick={() => void sendAndFollow(suggestion)}
+                    onClick={() => void sendAndFollow(item.prompt)}
                   >
-                    {suggestion}
+                    <Icon name={item.icon} size={14} className="chat-suggestion__icon" />
+                    <span>{item.label}</span>
                   </button>
                 ))}
               </div>
@@ -319,37 +317,44 @@ export function ChatPanel({
         </div>
 
         <form className="chat-panel__form" onSubmit={handleSubmit}>
-          <textarea
-            ref={inputRef}
-            className="chat-panel__input"
-            rows={1}
-            placeholder="장소 조사나 일정 수정을 요청해 보세요..."
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            onKeyDown={handleKeyDown}
-            disabled={streaming || !trip}
-            aria-label="AI 채팅 메시지 입력"
-          />
-          {streaming && onStop ? (
-            <button
-              type="button"
-              className="btn chat-stop-btn"
-              onClick={onStop}
-              aria-label="생성 중단"
-              title="생성 중단"
-            >
-              <Icon name="stop" size={14} />
-            </button>
-          ) : (
-            <button
-              type="submit"
-              className="btn btn--primary"
-              disabled={!trip || !input.trim()}
-              aria-label="전송"
-            >
-              <Icon name="send" size={16} />
-            </button>
-          )}
+          <div className="chat-composer">
+            <textarea
+              ref={inputRef}
+              className="chat-panel__input"
+              rows={1}
+              placeholder="무엇이든 물어보세요"
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              onKeyDown={handleKeyDown}
+              disabled={streaming || !trip}
+              aria-label="AI 채팅 메시지 입력"
+            />
+            {streaming && onStop ? (
+              <button
+                type="button"
+                className="chat-composer__action is-stop"
+                onClick={onStop}
+                aria-label="생성 중단"
+                title="생성 중단"
+              >
+                <span className="chat-composer__btn-circle is-stop" aria-hidden="true">
+                  <Icon name="stop" size={12} />
+                </span>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                className="chat-composer__action"
+                disabled={!trip || !input.trim()}
+                aria-label="전송"
+                title="전송"
+              >
+                <span className="chat-composer__btn-circle" aria-hidden="true">
+                  <Icon name="arrowUp" size={16} />
+                </span>
+              </button>
+            )}
+          </div>
         </form>
       </aside>
 

@@ -67,7 +67,11 @@ export function ActivityFeed({
             {summaryLabel}
           </span>
         </span>
-        <Icon name={expanded ? "chevronUp" : "chevronDown"} size={14} />
+        <Icon
+          name="chevronDown"
+          size={14}
+          className={`activity-feed__chevron${expanded ? " is-open" : ""}`}
+        />
       </button>
       {expanded ? (
         <div className="activity-feed__list">

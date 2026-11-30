@@ -3,10 +3,13 @@ import type { ReactNode } from "react";
 export type IconName =
   | "arrowDown"
   | "arrowUp"
+  | "arrowUpRight"
   | "check"
   | "chevronDown"
   | "chevronUp"
+  | "clock"
   | "close"
+  | "cloudRain"
   | "copy"
   | "download"
   | "edit"
@@ -16,6 +19,7 @@ export type IconName =
   | "moreHorizontal"
   | "panelRightClose"
   | "plus"
+  | "route"
   | "search"
   | "send"
   | "share"
@@ -24,15 +28,31 @@ export type IconName =
   | "trash"
   | "undo"
   | "unlock"
-  | "upload";
+  | "upload"
+  | "utensils";
 
 const PATHS: Record<IconName, ReactNode> = {
   arrowDown: <path d="M12 5v14M6 13l6 6 6-6" />,
   arrowUp: <path d="M12 19V5M6 11l6-6 6 6" />,
+  arrowUpRight: <path d="M7 17L17 7M7 7h10v10" />,
   check: <path d="M20 6L9 17l-5-5" />,
   chevronDown: <path d="M6 9l6 6 6-6" />,
   chevronUp: <path d="M18 15l-6-6-6 6" />,
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <polyline points="12 6 12 12 16 14" />
+    </>
+  ),
   close: <path d="M18 6L6 18M6 6l12 12" />,
+  cloudRain: (
+    <>
+      <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" />
+      <path d="M16 14v6" />
+      <path d="M8 14v6" />
+      <path d="M12 16v6" />
+    </>
+  ),
   copy: (
     <>
       <rect x="9" y="9" width="13" height="13" rx="2" />
@@ -78,6 +98,13 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  route: (
+    <>
+      <circle cx="6" cy="19" r="3" />
+      <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" />
+      <circle cx="18" cy="5" r="3" />
+    </>
+  ),
   search: (
     <>
       <circle cx="11" cy="11" r="8" />
@@ -119,6 +146,13 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
       <path d="M17 8l-5-5-5 5M12 3v12" />
+    </>
+  ),
+  utensils: (
+    <>
+      <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2" />
+      <path d="M7 2v20" />
+      <path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7" />
     </>
   ),
 };

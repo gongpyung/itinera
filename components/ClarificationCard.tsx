@@ -34,10 +34,12 @@ export function ClarificationCard({
 
   return (
     <div className="clarify-card">
-      <p className="clarify-card__question">{clarification.question}</p>
-      {clarification.context ? (
-        <p className="clarify-card__context">{clarification.context}</p>
-      ) : null}
+      <div className="clarify-card__head">
+        <p className="clarify-card__question">{clarification.question}</p>
+        {clarification.context ? (
+          <p className="clarify-card__context">{clarification.context}</p>
+        ) : null}
+      </div>
 
       {clarification.options.length > 0 ? (
         <div className="clarify-card__options">

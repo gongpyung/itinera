@@ -77,6 +77,17 @@ export function PlaceCardView({ places = [], sources = [] }: PlaceCardViewProps)
   if (validSources.length > 0) summaryParts.push(`출처 ${validSources.length}건`);
   const summaryLabel = summaryParts.join(" · ");
 
+  const activeProviders: Array<{ key: SourceRef["provider"]; letter: string }> = [];
+  if (validSources.some((s) => s.provider === "naver")) {
+    activeProviders.push({ key: "naver", letter: "N" });
+  }
+  if (validSources.some((s) => s.provider === "google")) {
+    activeProviders.push({ key: "google", letter: "G" });
+  }
+  if (validSources.some((s) => s.provider === "places") || uniquePlaces.length > 0) {
+    activeProviders.push({ key: "places", letter: "P" });
+  }
+
   return (
     <div className="refs-drawer">
       <button
@@ -86,10 +97,24 @@ export function PlaceCardView({ places = [], sources = [] }: PlaceCardViewProps)
         onClick={() => setExpanded((prev) => !prev)}
       >
         <span className="refs-drawer__toggle-left">
-          <Icon name={uniquePlaces.length > 0 ? "mapPin" : "search"} size={14} />
+          {activeProviders.length > 0 ? (
+            <span className="refs-dots" aria-hidden="true">
+              {activeProviders.map((provider) => (
+                <span key={provider.key} className={`refs-dot is-${provider.key}`}>
+                  {provider.letter}
+                </span>
+              ))}
+            </span>
+          ) : (
+            <Icon name={uniquePlaces.length > 0 ? "mapPin" : "search"} size={14} />
+          )}
           <span>{summaryLabel}</span>
         </span>
-        <Icon name={expanded ? "chevronUp" : "chevronDown"} size={14} />
+        <Icon
+          name="chevronDown"
+          size={14}
+          className={`refs-drawer__chevron${expanded ? " is-open" : ""}`}
+        />
       </button>
 
       {expanded ? (
@@ -101,10 +126,15 @@ export function PlaceCardView({ places = [], sources = [] }: PlaceCardViewProps)
                   safeExternalUrl(place.googleMapsUri) ||
                   googleSearchUrl(place.address ? `${place.name} ${place.address}` : place.name);
                 const hoursSummary = summarizeHours(place.hours);
+                const statusNote =
+                  place.businessStatus && place.businessStatus !== "OPERATIONAL"
+                    ? `영업 상태: ${place.businessStatus}`
+                    : "";
+                const subLine = [hoursSummary, place.address, statusNote].filter(Boolean).join(" · ");
 
                 return (
                   <div key={place.placeId || `${place.name}-${index}`} className="place-card">
-                    <div className="place-card__header">
+                    <div className="place-card__info">
                       <div className="place-card__title-group">
                         <h4 className="place-card__title">{place.name}</h4>
                         {typeof place.rating === "number" ? (
@@ -116,34 +146,25 @@ export function PlaceCardView({ places = [], sources = [] }: PlaceCardViewProps)
                           </span>
                         ) : null}
                       </div>
-                      <a
-                        className="place-card__map-link"
-                        href={mapsUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        aria-label={`${place.name} Google Maps에서 보기`}
-                      >
-                        <Icon name="externalLink" size={13} />
-                        <span>지도</span>
-                      </a>
+
+                      {subLine ? (
+                        <p className="place-card__meta" title={subLine}>
+                          {subLine}
+                        </p>
+                      ) : null}
                     </div>
 
-                    {place.address ? (
-                      <p className="place-card__meta">{place.address}</p>
-                    ) : null}
-
-                    {hoursSummary ? (
-                      <p
-                        className="place-card__meta place-card__hours"
-                        title={place.hours?.join("\n")}
-                      >
-                        {hoursSummary}
-                      </p>
-                    ) : null}
-
-                    {place.businessStatus && place.businessStatus !== "OPERATIONAL" ? (
-                      <p className="place-card__meta">영업 상태: {place.businessStatus}</p>
-                    ) : null}
+                    <a
+                      className="place-card__map-link"
+                      href={mapsUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={`${place.name} Google Maps에서 보기`}
+                    >
+                      <span className="place-card__map-circle" aria-hidden="true">
+                        <Icon name="arrowUpRight" size={15} />
+                      </span>
+                    </a>
                   </div>
                 );
               })}

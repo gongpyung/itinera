@@ -18,6 +18,7 @@ export type ProposalCardProps = {
 type BadgeInfo = {
   className: string;
   label: string;
+  ariaLabel: string;
   detail: string;
 };
 
@@ -39,7 +40,8 @@ function describeOp(op: Op, trip?: Trip | null): BadgeInfo {
     case "add_stop":
       return {
         className: "is-add",
-        label: "+ 추가",
+        label: "+",
+        ariaLabel: "추가",
         detail: `${describeDay(trip, op.dayId)} · ${op.stop.time ? `${op.stop.time} ` : ""}${op.stop.name} (${op.stop.category})`,
       };
     case "update_stop": {
@@ -54,62 +56,72 @@ function describeOp(op: Op, trip?: Trip | null): BadgeInfo {
         "세부 정보";
       return {
         className: "is-update",
-        label: "~ 수정",
+        label: "~",
+        ariaLabel: "수정",
         detail: `${describeDay(trip, op.dayId)} · ${target} → ${next}`,
       };
     }
     case "delete_stop":
       return {
         className: "is-delete",
-        label: "- 삭제",
+        label: "-",
+        ariaLabel: "삭제",
         detail: `${describeDay(trip, op.dayId)} · ${describeStop(trip, op.dayId, op.stopId)}`,
       };
     case "move_stop":
       return {
         className: "is-move",
-        label: "↕ 이동",
+        label: "↕",
+        ariaLabel: "이동",
         detail: `${describeDay(trip, op.dayId)} · ${describeStop(trip, op.dayId, op.stopId)} (${op.toIndex + 1}번째)`,
       };
     case "add_day":
       return {
         className: "is-add",
-        label: "+ 추가",
+        label: "+",
+        ariaLabel: "추가",
         detail: `${monthDay(op.day.date)} ${op.day.title} (장소 ${op.day.stops.length}개)`,
       };
     case "update_day":
       return {
         className: "is-update",
-        label: "~ 수정",
+        label: "~",
+        ariaLabel: "수정",
         detail: `${describeDay(trip, op.dayId)} · ${op.patch.title || op.patch.summary || "일자 정보"}`,
       };
     case "delete_day":
       return {
         className: "is-delete",
-        label: "- 삭제",
+        label: "-",
+        ariaLabel: "삭제",
         detail: describeDay(trip, op.dayId),
       };
     case "set_travel_mode":
       return {
         className: "is-update",
-        label: "~ 수정",
+        label: "~",
+        ariaLabel: "수정",
         detail: `${describeDay(trip, op.dayId)} 이동 수단 → ${TRAVEL_MODE_LABELS[op.travelMode] ?? op.travelMode}`,
       };
     case "set_theme":
       return {
         className: "is-update",
-        label: "~ 수정",
+        label: "~",
+        ariaLabel: "수정",
         detail: `테마 → ${THEME_MAP[op.theme]?.label ?? op.theme}`,
       };
     case "set_hotel":
       return {
         className: "is-update",
-        label: "~ 수정",
+        label: "~",
+        ariaLabel: "수정",
         detail: `숙소 → ${op.patch.displayName || op.patch.name || "정보 변경"}`,
       };
     case "set_trip":
       return {
         className: "is-update",
-        label: "~ 수정",
+        label: "~",
+        ariaLabel: "수정",
         detail: `여행 정보 → ${op.patch.title || op.patch.destination || "정보 변경"}`,
       };
   }
@@ -134,7 +146,9 @@ export function ProposalCard({
             const info = describeOp(op, trip);
             return (
               <div key={`${op.op}-${index}`} className="proposal-op">
-                <span className={`proposal-badge ${info.className}`}>{info.label}</span>
+                <span className={`proposal-badge ${info.className}`} aria-label={info.ariaLabel}>
+                  {info.label}
+                </span>
                 <span>{info.detail}</span>
               </div>
             );
