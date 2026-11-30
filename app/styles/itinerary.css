@@ -212,3 +212,168 @@
   color: var(--tag-free-fg);
 }
 
+
+/* Loading skeletons */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--surface-muted) 25%,
+    var(--surface-soft) 50%,
+    var(--surface-muted) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  border-radius: var(--radius-card);
+}
+
+.skeleton-stack {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.skeleton--utility-pill {
+  display: inline-block;
+  flex: 0 0 auto;
+  height: 36px;
+  border-radius: var(--radius-control);
+}
+
+.skeleton--eyebrow {
+  width: 160px;
+  max-width: 60%;
+  height: 14px;
+  margin-bottom: var(--space-2);
+  border-radius: var(--radius-control);
+}
+
+.skeleton--title {
+  width: 68%;
+  height: 48px;
+  margin-bottom: var(--space-3);
+  border-radius: 12px;
+}
+
+.skeleton--hotel {
+  width: 220px;
+  max-width: 72%;
+  height: 16px;
+  margin-bottom: var(--space-5);
+  border-radius: var(--radius-control);
+}
+
+.skeleton--summary-pill {
+  width: 210px;
+  max-width: 100%;
+  height: 56px;
+  border-radius: var(--radius-control);
+}
+
+.skeleton--hero-media {
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  border-radius: var(--radius-media);
+}
+
+.skeleton--day-btn {
+  display: inline-block;
+  flex: 0 0 auto;
+  min-width: 64px;
+  height: 44px;
+  border-radius: var(--radius-control);
+}
+
+.skeleton--line {
+  display: block;
+  max-width: 100%;
+  height: 14px;
+  border-radius: var(--radius-control);
+}
+
+.skeleton--chip {
+  display: inline-block;
+  width: 64px;
+  height: 44px;
+  border-radius: var(--radius-control);
+}
+
+.skeleton--day-circle {
+  display: inline-block;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+.stop-card--skeleton {
+  cursor: default;
+}
+
+.stop-card--skeleton:hover {
+  background: transparent;
+}
+
+.skeleton--check-circle {
+  display: inline-block;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+
+.skeleton--pill-cta {
+  display: inline-block;
+  height: 44px;
+  border-radius: var(--radius-control);
+}
+
+.skeleton--map-frame {
+  border-radius: 0;
+}
+
+.chat-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 8px 0;
+}
+
+.chat-skeleton__turn {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.chat-skeleton__user {
+  align-self: flex-end;
+  height: 40px;
+  border-radius: 22px;
+}
+
+.chat-skeleton__assistant {
+  display: grid;
+  gap: 10px;
+  max-width: 88%;
+}
+
+.skeleton--share-btn {
+  display: inline-block;
+  width: 64px;
+  height: 36px;
+  border-radius: var(--radius-control);
+}
+
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+    background: var(--surface-muted);
+  }
+}

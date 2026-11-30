@@ -4,7 +4,8 @@
   }
 
   .hero-photo,
-  .hero-media {
+  .hero-media,
+  .skeleton--hero-media {
     min-height: 280px;
   }
 
@@ -66,9 +67,30 @@
   }
 
   .hero-photo,
-  .hero-media {
+  .hero-media,
+  .skeleton--hero-media {
     min-height: 156px;
     max-height: 180px;
+  }
+
+  .page-skeleton .utility-bar__right {
+    max-width: 55%;
+    overflow: hidden;
+  }
+
+  .skeleton--title {
+    width: 78%;
+    height: 34px;
+    margin-bottom: var(--space-2);
+  }
+
+  .skeleton--hotel {
+    margin-bottom: var(--space-3);
+  }
+
+  .skeleton--summary-pill {
+    width: 100%;
+    height: 44px;
   }
 
   .planner {
@@ -143,7 +165,8 @@
     padding: var(--space-3);
   }
 
-  .day-number {
+  .day-number,
+  .skeleton--day-circle {
     width: 36px;
     height: 36px;
     font-size: 0.9rem;
@@ -273,7 +296,8 @@
   }
 
   .hero-photo,
-  .hero-media {
+  .hero-media,
+  .skeleton--hero-media {
     min-height: 144px;
     max-height: 164px;
   }

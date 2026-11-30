@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { relativeTime } from "@/lib/format";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
+import { ShareListSkeleton } from "./PageSkeleton";
 
 export type ShareLinkItem = {
   token: string;
@@ -165,7 +166,7 @@ export function ShareModal({ open, tripId, tripTitle, onClose }: ShareModalProps
       ) : null}
 
       {loading ? (
-        <p className="empty-state">공유 링크를 불러오는 중...</p>
+        <ShareListSkeleton />
       ) : links.length === 0 ? (
         <p className="empty-state">아직 생성된 공유 링크가 없습니다.</p>
       ) : (

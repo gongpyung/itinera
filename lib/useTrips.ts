@@ -65,19 +65,27 @@ async function readJsonSafe<T>(res: Response): Promise<(T & { error?: string }) 
   return (await res.json().catch(() => null)) as (T & { error?: string }) | null;
 }
 
-export function useTrips() {
-  const [trips, setTrips] = useState<Trip[]>([]);
-  const [activeTripId, setActiveTripId] = useState("");
-  const [isEditor, setIsEditor] = useState(false);
-  const [authConfigured, setAuthConfigured] = useState(true);
-  const [loading, setLoading] = useState(true);
+export type InitialTripsState = {
+  trips: Trip[];
+  isEditor: boolean;
+  authConfigured: boolean;
+  error?: string;
+};
+
+export function useTrips(initial?: InitialTripsState) {
+  const [trips, setTrips] = useState<Trip[]>(() => initial?.trips ?? []);
+  const [activeTripId, setActiveTripId] = useState(() => initial?.trips[0]?.id ?? "");
+  const [isEditor, setIsEditor] = useState(() => initial?.isEditor ?? false);
+  const [authConfigured, setAuthConfigured] = useState(() => initial?.authConfigured ?? true);
+  const [loading, setLoading] = useState(() => !initial);
   const [pendingCount, setPendingCount] = useState(0);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() => initial?.error ?? "");
   const [undoCounts, setUndoCounts] = useState<Record<string, number>>({});
   const [localVisitedByTrip, setLocalVisitedByTrip] = useState<Record<string, string[]>>({});
 
   const tripsRef = useRef<Trip[]>([]);
   tripsRef.current = trips;
+  const skipInitialFetchRef = useRef(Boolean(initial));
 
   const activeTrip = trips.find((t) => t.id === activeTripId) ?? trips[0] ?? null;
 
@@ -101,10 +109,16 @@ export function useTrips() {
     setActiveTripId((prev) =>
       prev && nextTrips.some((t) => t.id === prev) ? prev : (nextTrips[0]?.id ?? ""),
     );
+    setError("");
     return nextTrips;
   }, []);
 
   useEffect(() => {
+    if (skipInitialFetchRef.current) {
+      skipInitialFetchRef.current = false;
+      return;
+    }
+
     let cancelled = false;
     setLoading(true);
     setError("");

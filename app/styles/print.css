@@ -17,7 +17,10 @@
   .route-link,
   .place-link,
   .inline-map,
-  .map-actions {
+  .map-actions,
+  .page-skeleton,
+  .chat-skeleton,
+  .share-skeleton {
     display: none !important;
   }
 

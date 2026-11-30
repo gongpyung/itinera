@@ -6,6 +6,7 @@ import { ActivityFeed } from "./ActivityFeed";
 import { ClarificationCard } from "./ClarificationCard";
 import { Icon, type IconName } from "./Icon";
 import { MarkdownContent } from "./MarkdownContent";
+import { ChatSkeleton } from "./PageSkeleton";
 import { PlaceCardView } from "./PlaceCardView";
 import { ProposalCard } from "./ProposalCard";
 
@@ -207,7 +208,7 @@ export function ChatPanel({
           onScroll={handleMessagesScroll}
         >
           {loading && messages.length === 0 ? (
-            <p className="empty-state">대화 내역을 불러오는 중...</p>
+            <ChatSkeleton />
           ) : messages.length === 0 ? (
             <div className="chat-panel__empty">
               <h3 className="chat-empty__heading">무엇을 도와드릴까요?</h3>
