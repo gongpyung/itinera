@@ -126,6 +126,7 @@ describe("auth routes", () => {
     expect(unlockRes.status).toBe(200);
     expect(await unlockRes.json()).toEqual({ isEditor: true });
     const setCookie = unlockRes.headers.get("set-cookie") ?? "";
+    expect(SESSION_COOKIE_NAME).toBe("planit_session");
     expect(setCookie).toContain(`${SESSION_COOKIE_NAME}=`);
     expect(setCookie).toMatch(/httponly/i);
 

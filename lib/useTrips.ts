@@ -6,7 +6,7 @@ import { newId } from "@/lib/ids";
 import type { Op, Trip } from "@/lib/types";
 
 export function visitedLocalKey(tripId: string): string {
-  return `itinera.visited.local.${tripId}`;
+  return `planit.visited.local.${tripId}`;
 }
 
 export function visitedStopKey(dayId: string, stopId: string): string {

@@ -134,6 +134,7 @@ describe("client helpers", () => {
       },
     };
 
+    expect(visitedLocalKey("trip-1")).toBe("planit.visited.local.trip-1");
     expect(readLocalVisited("trip-1")).toBeNull();
     writeLocalVisited("trip-1", ["d1:s1"]);
     expect(store.get(visitedLocalKey("trip-1"))).toBe('["d1:s1"]');
