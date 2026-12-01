@@ -157,6 +157,7 @@ export async function runAgentTurn(params: {
   apiKey: string;
   model?: string;
   trip: Trip;
+  readOnly?: boolean;
   turns: Array<{ role: "user" | "assistant"; content: string }>;
   emit: AgentEmitter;
   client?: StreamClient;
@@ -166,9 +167,11 @@ export async function runAgentTurn(params: {
 }): Promise<AgentTurnResult> {
   const ai = params.client ?? new GoogleGenAI({ apiKey: params.apiKey });
   const model = params.model?.trim() || process.env.GEMINI_MODEL?.trim() || "gemini-4-hydrogen";
+  const readOnly = Boolean(params.readOnly);
   const systemInstruction = buildSystemPrompt(params.trip, {
     naver: Boolean(process.env.NAVER_CLIENT_ID?.trim() && process.env.NAVER_CLIENT_SECRET?.trim()),
     places: Boolean(process.env.GOOGLE_PLACES_API_KEY?.trim()),
+    readOnly,
   });
 
   const messageId = newId("msg");
@@ -251,7 +254,7 @@ export async function runAgentTurn(params: {
         contents,
         config: {
           systemInstruction,
-          tools: buildGeminiTools(),
+          tools: buildGeminiTools({ readOnly }),
           toolConfig: { includeServerSideToolInvocations: true },
           temperature: 0.4,
           maxOutputTokens: 8192,
@@ -497,6 +500,13 @@ export async function runAgentTurn(params: {
         params.emit("clarification", { messageId, clarification });
         shouldStop = true;
       } else if (call.name === "propose_itinerary_patch") {
+        if (readOnly) {
+          orderedResponses[idx] = makeFunctionResponse(call, {
+            ok: false,
+            error: "지난 여행은 읽기 전용이라 일정 변경 제안을 만들 수 없습니다.",
+          });
+          continue;
+        }
         const { ops, dropped } = normalizeOps(call.args.ops, params.trip);
         warnings.push(...dropped);
         if (ops.length > 0) {

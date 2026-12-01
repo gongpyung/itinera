@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { readJsonObject, repoErrorResponse, requireEditor } from "@/lib/api";
 import { defaultChatRepo } from "@/lib/db/chat";
-import { ConflictError, defaultTripsRepo } from "@/lib/db/trips";
+import { ConflictError, defaultTripsRepo, ReadOnlyTripError } from "@/lib/db/trips";
+import { isPastTrip } from "@/lib/format";
 import { normalizeOps } from "@/lib/ops";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -19,6 +20,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const current = await repo.getTrip(id);
     if (!current) {
       return NextResponse.json({ error: "여행을 찾을 수 없습니다." }, { status: 404 });
+    }
+    if (isPastTrip(current)) {
+      throw new ReadOnlyTripError();
     }
     if (current.version !== body.expectedVersion) {
       throw new ConflictError();

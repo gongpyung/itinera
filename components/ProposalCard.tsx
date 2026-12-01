@@ -10,6 +10,7 @@ export type ProposalCardProps = {
   warnings?: string[];
   trip?: Trip | null;
   busy?: boolean;
+  readOnly?: boolean;
   onApply: () => void;
   onDismiss: () => void;
   onUndo?: () => void;
@@ -132,6 +133,7 @@ export function ProposalCard({
   warnings = [],
   trip,
   busy = false,
+  readOnly = false,
   onApply,
   onDismiss,
   onUndo,
@@ -167,24 +169,28 @@ export function ProposalCard({
       ) : null}
 
       {proposal.status === "pending" ? (
-        <div className="proposal-card__actions">
-          <button
-            type="button"
-            className="proposal-btn proposal-btn--primary"
-            disabled={busy}
-            onClick={onApply}
-          >
-            {busy ? "적용 중..." : "일정에 적용하기"}
-          </button>
-          <button
-            type="button"
-            className="proposal-btn proposal-btn--ghost"
-            disabled={busy}
-            onClick={onDismiss}
-          >
-            건너뛰기
-          </button>
-        </div>
+        readOnly ? (
+          <p className="form-hint">지난 여행은 일정을 수정할 수 없습니다.</p>
+        ) : (
+          <div className="proposal-card__actions">
+            <button
+              type="button"
+              className="proposal-btn proposal-btn--primary"
+              disabled={busy}
+              onClick={onApply}
+            >
+              {busy ? "적용 중..." : "일정에 적용하기"}
+            </button>
+            <button
+              type="button"
+              className="proposal-btn proposal-btn--ghost"
+              disabled={busy}
+              onClick={onDismiss}
+            >
+              건너뛰기
+            </button>
+          </div>
+        )
       ) : proposal.status === "applied" ? (
         <div className="proposal-card__applied">
           <span>✓ 일정에 반영됨</span>

@@ -3,6 +3,7 @@ import { runAgentTurn } from "@/lib/ai/agent";
 import { requireEditor } from "@/lib/api";
 import { defaultChatRepo } from "@/lib/db/chat";
 import { defaultTripsRepo } from "@/lib/db/trips";
+import { isPastTrip } from "@/lib/format";
 import { newId } from "@/lib/ids";
 
 import type { ChatMessage } from "@/lib/types";
@@ -64,6 +65,7 @@ export async function POST(request: Request) {
 
   const trip = await defaultTripsRepo().getTrip(tripId);
   if (!trip) return NextResponse.json({ error: "여행을 찾을 수 없습니다." }, { status: 404 });
+  const readOnly = isPastTrip(trip);
 
   const chatRepo = defaultChatRepo();
   const history = (await chatRepo.listMessages(tripId)).slice(-12);
@@ -91,6 +93,7 @@ export async function POST(request: Request) {
         const result = await runAgentTurn({
           apiKey,
           trip,
+          readOnly,
           turns,
           emit,
           signal: abortController.signal,

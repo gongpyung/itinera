@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { dateRange, daysInRange, monthDay, safeHeroUrl } from "../format";
+import { dateRange, daysInRange, isPastTrip, monthDay, safeHeroUrl, todayKstIso } from "../format";
 import { newId } from "../ids";
 import { applyOps, coerceTrip } from "../ops";
 import { SEED_TRIPS } from "../seed";
@@ -9,6 +9,12 @@ import { getSupabaseAdmin } from "./client";
 
 export class ConflictError extends Error {
   constructor(message = "다른 기기에서 먼저 일정이 수정되었습니다. 새로고침 후 다시 시도해 주세요.") {
+    super(message);
+  }
+}
+
+export class ReadOnlyTripError extends Error {
+  constructor(message = "지난 여행은 수정하거나 삭제할 수 없습니다.") {
     super(message);
   }
 }
@@ -135,7 +141,18 @@ function tripDisplayRank(id: string): number {
   return TRIP_DISPLAY_ORDER[id] ?? 2;
 }
 
-export function createTripsRepo(db: SupabaseClient) {
+export function createTripsRepo(
+  db: SupabaseClient,
+  options?: { todayIso?: () => string },
+) {
+  const getTodayIso = options?.todayIso ?? todayKstIso;
+
+  function assertEditable(trip: Trip) {
+    if (isPastTrip(trip, getTodayIso())) {
+      throw new ReadOnlyTripError();
+    }
+  }
+
   return {
     async ensureSeeded(): Promise<void> {
       const { data, error } = await db.from("trips").select("id").limit(1);
@@ -224,6 +241,7 @@ export function createTripsRepo(db: SupabaseClient) {
     ): Promise<Trip> {
       const current = await this.getTrip(id);
       if (!current) throw new NotFoundError("여행을 찾을 수 없습니다.");
+      assertEditable(current);
       if (current.version !== expectedVersion) throw new ConflictError();
 
       const nextHotelName = patch.hotelName?.trim();
@@ -271,6 +289,9 @@ export function createTripsRepo(db: SupabaseClient) {
 
     async deleteTrip(id: string): Promise<void> {
       const all = await this.listTrips();
+      const current = all.find((t) => t.id === id);
+      if (!current) throw new NotFoundError("여행을 찾을 수 없습니다.");
+      assertEditable(current);
       if (all.length <= 1) throw new ConflictError("마지막 남은 여행은 삭제할 수 없습니다.");
       const { error } = await db.from("trips").delete().eq("id", id);
       if (error) throw error;
@@ -284,6 +305,7 @@ export function createTripsRepo(db: SupabaseClient) {
     ): Promise<{ trip: Trip; applied: number; warnings: string[] }> {
       const current = await this.getTrip(id);
       if (!current) throw new NotFoundError("여행을 찾을 수 없습니다.");
+      assertEditable(current);
       if (current.version !== expectedVersion) throw new ConflictError();
 
       const result = applyOps(current, ops);
@@ -317,6 +339,7 @@ export function createTripsRepo(db: SupabaseClient) {
     async undoTrip(id: string): Promise<{ trip: Trip; label: string }> {
       const current = await this.getTrip(id);
       if (!current) throw new NotFoundError("여행을 찾을 수 없습니다.");
+      assertEditable(current);
 
       const { data: rev, error: revErr } = await db
         .from("trip_revisions")

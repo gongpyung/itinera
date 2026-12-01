@@ -14,7 +14,7 @@ export const sapporoTrip: Trip = {
   id: "trip-sapporo",
   title: "🇯🇵 삿포로",
   destination: "삿포로, 홋카이도",
-  eyebrow: "12월 17일 - 12월 20일",
+  eyebrow: "2026년 12월 17일 - 12월 20일",
   startDate: "2026-12-17",
   endDate: "2026-12-20",
   heroImage:

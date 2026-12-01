@@ -763,6 +763,66 @@ describe("Gemini 4 Hydrogen agent loop", () => {
     expect(result.sources.every((s) => s.provider === "naver")).toBe(true);
     expect(result.content).toBe("병렬 검증을 마쳤습니다.");
   });
+
+  it("blocks propose_itinerary_patch and strips proposal tool when readOnly is true", async () => {
+    const capturedRequests: any[] = [];
+    let callCount = 0;
+    const generateContentStream = vi.fn(async (req: any) => {
+      capturedRequests.push(req);
+      callCount += 1;
+      if (callCount === 1) {
+        return fakeStream([
+          {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      functionCall: {
+                        id: "prop-ro",
+                        name: "propose_itinerary_patch",
+                        args: {
+                          summary: "테마 변경",
+                          ops: [{ op: "set_theme", theme: "ocean" }],
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ]);
+      }
+      return fakeStream([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [{ text: "지난 여행은 편집할 수 없어 복제 후 수정하도록 안내했습니다." }],
+              },
+            },
+          ],
+        },
+      ]);
+    });
+
+    const emitted: Array<{ event: string; data: unknown }> = [];
+    const result = await runAgentTurn({
+      apiKey: "test-key",
+      trip: sampleTrip,
+      readOnly: true,
+      turns: [{ role: "user", content: "일정 수정해줘" }],
+      emit: (event, data) => emitted.push({ event, data }),
+      client: { models: { generateContentStream } },
+    });
+
+    const toolDecls = capturedRequests[0].config.tools[1].functionDeclarations;
+    expect(toolDecls.some((d: any) => d.name === "propose_itinerary_patch")).toBe(false);
+    expect(result.proposal).toBeUndefined();
+    expect(emitted.some((e) => e.event === "proposal")).toBe(false);
+    expect(result.content).toContain("지난 여행은 편집할 수 없어");
+  });
 });
 
 describe("POST /api/chat route guards and SSE streaming", () => {
@@ -962,5 +1022,48 @@ describe("POST /api/chat route guards and SSE streaming", () => {
     expect(turns[1].content).toContain("저녁 식사 기준으로 추천합니다.");
     expect(turns[1].content).toContain("[선택지: 스프카레 / 라멘]");
     expect(turns[2]).toEqual({ role: "user", content: "스프카레" });
+  });
+
+  it("passes readOnly=true to runAgentTurn for past trips and readOnly=false for upcoming trips", async () => {
+    mockIsEditorRequest.mockResolvedValue(true);
+    process.env.GEMINI_API_KEY = "test-key";
+    mockChatRepo.listMessages.mockResolvedValue([]);
+    mockChatRepo.appendMessage.mockResolvedValue(undefined);
+    mockRunAgentTurn.mockResolvedValue({
+      messageId: "msg-ro",
+      content: "질문 답변입니다.",
+      steps: [],
+      sources: [],
+      places: [],
+      warnings: [],
+    });
+
+    const pastTrip: Trip = {
+      ...sampleTrip,
+      id: "trip-sydney",
+      startDate: "2026-04-30",
+      endDate: "2026-05-05",
+    };
+    mockTripsRepo.getTrip.mockResolvedValueOnce(pastTrip);
+    const pastRes = await POST(
+      makeChatReq(JSON.stringify({ tripId: "trip-sydney", message: "요약해줘" })),
+    );
+    expect(pastRes.status).toBe(200);
+    await pastRes.text();
+    expect(mockRunAgentTurn.mock.calls[0][0].readOnly).toBe(true);
+
+    const futureTrip: Trip = {
+      ...sampleTrip,
+      id: "trip-future",
+      startDate: "2099-04-30",
+      endDate: "2099-05-05",
+    };
+    mockTripsRepo.getTrip.mockResolvedValueOnce(futureTrip);
+    const futureRes = await POST(
+      makeChatReq(JSON.stringify({ tripId: "trip-future", message: "추천해줘" })),
+    );
+    expect(futureRes.status).toBe(200);
+    await futureRes.text();
+    expect(mockRunAgentTurn.mock.calls[1][0].readOnly).toBe(false);
   });
 });

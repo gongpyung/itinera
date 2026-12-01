@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { addDays, dateRange, daysInRange, isIsoDate, safeHeroUrl } from "@/lib/format";
+import {
+  addDays,
+  dateRange,
+  daysInRange,
+  isIsoDate,
+  isPastTrip,
+  safeHeroUrl,
+  todayKstIso,
+  tripDisplayTitle,
+  tripEndDateIso,
+  tripEyebrowDates,
+} from "@/lib/format";
 import { googleRouteUrl, googleSearchUrl } from "@/lib/maps";
 
 describe("format utilities", () => {
@@ -19,8 +30,77 @@ describe("format utilities", () => {
       "2026-05-01",
       "2026-05-02",
     ]);
-    expect(dateRange("2026-12-17", "2026-12-20")).toBe("12월 17일 - 20일");
-    expect(dateRange("2026-04-30", "2026-05-05")).toBe("4월 30일 - 5월 5일");
+    expect(dateRange("2026-12-17", "2026-12-20")).toBe("2026년 12월 17일 - 12월 20일");
+    expect(dateRange("2026-04-30", "2026-05-05")).toBe("2026년 4월 30일 - 5월 5일");
+    expect(dateRange("2026-12-30", "2027-01-03")).toBe("2026년 12월 30일 - 2027년 1월 3일");
+  });
+
+  it("normalizes legacy seed titles and eyebrow dates for display", () => {
+    expect(tripDisplayTitle({ id: "trip-sapporo", title: "삿포로 겨울 여행 ❄️" })).toBe(
+      "🇯🇵 삿포로",
+    );
+    expect(
+      tripDisplayTitle({ id: "trip-sapporo", title: "🇯🇵 삿포로 26.12.17 - 26.12.20" }),
+    ).toBe("🇯🇵 삿포로");
+    expect(tripDisplayTitle({ id: "trip-sydney", title: "콩부부 시드니 여행" })).toBe(
+      "🇦🇺 시드니",
+    );
+    expect(tripDisplayTitle({ id: "trip-sydney", title: "시드니 가족 여행" })).toBe(
+      "시드니 가족 여행",
+    );
+
+    expect(
+      tripEyebrowDates({
+        eyebrow: "4월 30일 - 5월 5일",
+        startDate: "2026-04-30",
+        endDate: "2026-05-05",
+      }),
+    ).toBe("2026년 4월 30일 - 5월 5일");
+    expect(
+      tripEyebrowDates({
+        eyebrow: "12월 17일 - 12월 20일",
+        startDate: "2026-12-17",
+        endDate: "2026-12-20",
+      }),
+    ).toBe("2026년 12월 17일 - 12월 20일");
+    expect(
+      tripEyebrowDates({
+        eyebrow: "2026년 12월 17일 - 12월 20일",
+        startDate: "2026-12-17",
+        endDate: "2026-12-20",
+      }),
+    ).toBe("2026년 12월 17일 - 12월 20일");
+    expect(
+      tripEyebrowDates({
+        eyebrow: "Winter",
+        startDate: "2026-12-17",
+        endDate: "2026-12-20",
+      }),
+    ).toBe("Winter");
+    expect(
+      tripEyebrowDates({
+        eyebrow: "",
+        startDate: "2026-12-17",
+        endDate: "2026-12-20",
+      }),
+    ).toBe("2026년 12월 17일 - 12월 20일");
+  });
+
+  it("identifies past trips using KST dates", () => {
+    expect(todayKstIso(new Date("2026-12-01T14:59:00Z"))).toBe("2026-12-01");
+    expect(todayKstIso(new Date("2026-12-01T15:30:00Z"))).toBe("2026-12-02");
+
+    expect(tripEndDateIso({ endDate: "2026-05-05", startDate: "2026-04-30" })).toBe("2026-05-05");
+    expect(
+      tripEndDateIso({
+        days: [{ date: "2026-05-01" }, { date: "2026-05-04" }, { date: "2026-05-02" }],
+      }),
+    ).toBe("2026-05-04");
+
+    expect(isPastTrip({ endDate: "2026-05-05" }, "2026-12-01")).toBe(true);
+    expect(isPastTrip({ endDate: "2026-12-01" }, "2026-12-01")).toBe(false);
+    expect(isPastTrip({ endDate: "2026-12-20" }, "2026-12-01")).toBe(false);
+    expect(isPastTrip({}, "2026-12-01")).toBe(false);
   });
 
   it("accepts only http/https heroImage URLs without CSS injection characters", () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, type CSSProperties } from "react";
-import { dateRange, safeHeroUrl } from "@/lib/format";
+import { isPastTrip, safeHeroUrl, tripDisplayTitle, tripEyebrowDates } from "@/lib/format";
 import { LABELS } from "@/lib/labels";
 import type { Trip } from "@/lib/types";
 
@@ -9,28 +9,16 @@ export type TripHeaderProps = {
   trip: Trip;
 };
 
-function tripHeroTitle(trip: Trip): string {
-  if (
-    trip.id === "trip-sapporo" &&
-    (trip.title === "삿포로 겨울 여행 ❄️" || trip.title === "🇯🇵 삿포로 26.12.17 - 26.12.20")
-  ) {
-    return "🇯🇵 삿포로";
-  }
-  return trip.title;
-}
-
 export function TripHeader({ trip }: TripHeaderProps) {
   useEffect(() => {
     document.documentElement.dataset.theme = trip.theme || "airbnb";
     document.title = "Planit - 여행 계획을 해보자";
   }, [trip.theme, trip.title]);
 
-  const heroTitle = tripHeroTitle(trip);
+  const heroTitle = tripDisplayTitle(trip);
   const heroUrl = safeHeroUrl(trip.heroImage);
   const totalStops = trip.days.reduce((sum, day) => sum + day.stops.length, 0);
-  const fallbackEyebrow =
-    trip.startDate && trip.endDate ? dateRange(trip.startDate, trip.endDate) : "";
-  const eyebrowDates = trip.eyebrow || fallbackEyebrow;
+  const eyebrowDates = tripEyebrowDates(trip);
   const eyebrowText =
     trip.destination && eyebrowDates
       ? `${trip.destination} · ${eyebrowDates}`
@@ -40,7 +28,10 @@ export function TripHeader({ trip }: TripHeaderProps) {
     trip.days.length > 1
       ? `${trip.days.length - 1}박 ${trip.days.length}일`
       : `${trip.days.length}일`;
-  const summaryChips = [durationLabel, `${totalStops}장소`];
+  const isPast = isPastTrip(trip);
+  const summaryChips = isPast
+    ? [durationLabel, `${totalStops}장소`, "지난 여행"]
+    : [durationLabel, `${totalStops}장소`];
 
   return (
     <header className="trip-header" aria-label="여행 개요">

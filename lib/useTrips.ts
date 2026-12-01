@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TripFormValues } from "@/components/TripDialog";
+import { addDays, dateRange, isPastTrip, todayKstIso, tripDisplayTitle } from "@/lib/format";
 import { newId } from "@/lib/ids";
 import type { Op, Trip } from "@/lib/types";
 
@@ -271,17 +272,27 @@ export function useTrips(initial?: InitialTripsState) {
         if (!source) throw new Error("복제할 여행을 찾을 수 없습니다.");
 
         const now = new Date().toISOString();
+        const past = isPastTrip(source);
+        const newStart = past ? todayKstIso() : source.startDate;
+        const newEnd = past
+          ? addDays(newStart ?? todayKstIso(), Math.max(0, source.days.length - 1))
+          : source.endDate;
         const cloned: Trip = {
           ...source,
           id: newId("trip"),
-          title: `${source.title} (사본)`,
+          title: `${tripDisplayTitle(source)} (사본)`,
+          startDate: newStart,
+          endDate: newEnd,
+          eyebrow:
+            past && newStart && newEnd ? dateRange(newStart, newEnd) : source.eyebrow,
           visited: [],
           version: 1,
           createdAt: now,
           updatedAt: now,
-          days: source.days.map((day) => ({
+          days: source.days.map((day, idx) => ({
             ...day,
             id: newId("day"),
+            date: past && newStart ? addDays(newStart, idx) : day.date,
             stops: day.stops.map((stop) => ({
               ...stop,
               id: newId("stop"),

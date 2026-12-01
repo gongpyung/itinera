@@ -34,17 +34,88 @@ export function dateRange(start: string, end: string): string {
   if (!isIsoDate(start) || !isIsoDate(end)) return "";
   const a = toDate(start);
   const b = toDate(end);
-  const sameMonth = a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
-  if (sameMonth) {
-    return `${a.getMonth() + 1}월 ${a.getDate()}일 - ${b.getDate()}일`;
+  const sameYear = a.getFullYear() === b.getFullYear();
+  if (sameYear) {
+    return `${a.getFullYear()}년 ${a.getMonth() + 1}월 ${a.getDate()}일 - ${b.getMonth() + 1}월 ${b.getDate()}일`;
   }
-  return `${a.getMonth() + 1}월 ${a.getDate()}일 - ${b.getMonth() + 1}월 ${b.getDate()}일`;
+  return `${a.getFullYear()}년 ${a.getMonth() + 1}월 ${a.getDate()}일 - ${b.getFullYear()}년 ${b.getMonth() + 1}월 ${b.getDate()}일`;
+}
+
+export function tripDisplayTitle(trip: { id: string; title: string }): string {
+  if (
+    trip.id === "trip-sapporo" &&
+    (trip.title === "삿포로 겨울 여행 ❄️" || trip.title === "🇯🇵 삿포로 26.12.17 - 26.12.20")
+  ) {
+    return "🇯🇵 삿포로";
+  }
+  if (trip.id === "trip-sydney" && trip.title === "콩부부 시드니 여행") {
+    return "🇦🇺 시드니";
+  }
+  return trip.title;
+}
+
+export function tripEyebrowDates(trip: {
+  eyebrow?: string;
+  startDate?: string;
+  endDate?: string;
+}): string {
+  const fallback = trip.startDate && trip.endDate ? dateRange(trip.startDate, trip.endDate) : "";
+  const raw = trip.eyebrow || fallback;
+  if (!raw) return "";
+  if (!/\d{4}년/.test(raw) && /^\d{1,2}월\s*\d{1,2}일/.test(raw) && isIsoDate(trip.startDate)) {
+    return `${trip.startDate.slice(0, 4)}년 ${raw}`;
+  }
+  return raw;
 }
 
 export function addDays(iso: string, days: number): string {
   const date = toDate(iso);
   date.setDate(date.getDate() + days);
   return toIso(date);
+}
+
+const kstDateFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+export function todayKstIso(now: Date = new Date()): string {
+  const parts = kstDateFormatter.formatToParts(now);
+  const year = parts.find((p) => p.type === "year")?.value ?? "";
+  const month = parts.find((p) => p.type === "month")?.value ?? "";
+  const day = parts.find((p) => p.type === "day")?.value ?? "";
+  return `${year}-${month}-${day}`;
+}
+
+export function tripEndDateIso(trip: {
+  endDate?: string;
+  startDate?: string;
+  days?: Array<{ date?: string }>;
+}): string {
+  if (isIsoDate(trip.endDate)) return trip.endDate;
+  let maxDay = "";
+  for (const day of trip.days ?? []) {
+    if (isIsoDate(day.date) && day.date > maxDay) {
+      maxDay = day.date;
+    }
+  }
+  if (maxDay) return maxDay;
+  if (isIsoDate(trip.startDate)) return trip.startDate;
+  return "";
+}
+
+export function isPastTrip(
+  trip: {
+    endDate?: string;
+    startDate?: string;
+    days?: Array<{ date?: string }>;
+  },
+  todayIso: string = todayKstIso(),
+): boolean {
+  const end = tripEndDateIso(trip);
+  return Boolean(end && isIsoDate(todayIso) && end < todayIso);
 }
 
 export function daysInRange(start: string, end: string): string[] {

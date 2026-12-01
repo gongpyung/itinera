@@ -14,7 +14,15 @@ import { StopDialog, type StopFormValues } from "@/components/StopDialog";
 import { TopUtilityBar } from "@/components/TopUtilityBar";
 import { TripDialog, type TripFormValues } from "@/components/TripDialog";
 import { TripHeader } from "@/components/TripHeader";
-import { addDays, isIsoDate, monthDay, parseLocationHash, toIso } from "@/lib/format";
+import {
+  addDays,
+  isIsoDate,
+  isPastTrip,
+  monthDay,
+  parseLocationHash,
+  toIso,
+  tripDisplayTitle,
+} from "@/lib/format";
 import { newId } from "@/lib/ids";
 import { LABELS } from "@/lib/labels";
 import type { PatchProposal, Stop, TravelMode, Trip } from "@/lib/types";
@@ -124,6 +132,8 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     onUnauthorized: handleChatUnauthorized,
   });
 
+  const isReadOnlyTrip = Boolean(activeTrip && isPastTrip(activeTrip));
+  const canEditTrip = isEditor && !isReadOnlyTrip;
   const effectiveChatOpen = chatOpen && isEditor;
 
   useEffect(() => {
@@ -252,6 +262,8 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
     setActiveDay("all");
     setSelectedStop(null);
     setInlineMapStop(null);
+    setStopDialog({ open: false });
+    setTripDialog((prev) => (prev.mode === "edit" ? { ...prev, open: false } : prev));
     setToast(null);
   }
 
@@ -319,7 +331,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   }
 
   async function handleUndo() {
-    if (!activeTrip) return;
+    if (!activeTrip || !canEditTrip) return;
     try {
       const result = await undo(activeTrip.id);
       flashStops(result.touchedStopIds);
@@ -338,7 +350,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   }
 
   async function handleUpdateTrip(values: TripFormValues) {
-    if (!activeTrip) return;
+    if (!activeTrip || !canEditTrip) return;
     await updateTripMeta(activeTrip.id, values);
     showToast("여행 정보를 저장했습니다.", { canUndo: true });
   }
@@ -357,7 +369,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   }
 
   function requestDeleteTrip() {
-    if (!activeTrip || trips.length <= 1) return;
+    if (!activeTrip || !canEditTrip || trips.length <= 1) return;
     const targetTrip = activeTrip;
     setTripDialog((prev) => ({ ...prev, open: false }));
     setConfirmState({
@@ -375,7 +387,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   }
 
   async function handleAddDay() {
-    if (!activeTrip) return;
+    if (!activeTrip || !canEditTrip) return;
     const lastDate = activeTrip.days[activeTrip.days.length - 1]?.date;
     const nextDate =
       lastDate && isIsoDate(lastDate) ? addDays(lastDate, 1) : toIso(new Date());
@@ -406,7 +418,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   }
 
   function requestDeleteDay(dayId: string) {
-    if (!activeTrip) return;
+    if (!activeTrip || !canEditTrip) return;
     if (activeTrip.days.length <= 1) {
       showToast("마지막 남은 날짜는 삭제할 수 없습니다.");
       return;
@@ -429,7 +441,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   }
 
   async function handleChangeTravelMode(dayId: string, travelMode: TravelMode) {
-    if (!activeTrip) return;
+    if (!activeTrip || !canEditTrip) return;
     try {
       await applyOps(
         activeTrip.id,
@@ -443,7 +455,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   }
 
   async function handleSaveStop(values: StopFormValues) {
-    if (!activeTrip || !stopDialog.open) return;
+    if (!activeTrip || !canEditTrip || !stopDialog.open) return;
 
     if (stopDialog.mode === "add") {
       const result = await applyOps(
@@ -479,7 +491,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   }
 
   function requestDeleteStop() {
-    if (!activeTrip || !stopDialog.open || stopDialog.mode !== "edit") return;
+    if (!activeTrip || !canEditTrip || !stopDialog.open || stopDialog.mode !== "edit") return;
     const { dayId, stop } = stopDialog;
     setStopDialog({ open: false });
     setConfirmState({
@@ -498,7 +510,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   }
 
   async function handleMoveStop(direction: "up" | "down") {
-    if (!activeTrip || !stopDialog.open || stopDialog.mode !== "edit") return;
+    if (!activeTrip || !canEditTrip || !stopDialog.open || stopDialog.mode !== "edit") return;
     const { dayId, stop, stopIndex } = stopDialog;
     const toIndex = direction === "up" ? stopIndex - 1 : stopIndex + 1;
     const result = await applyOps(
@@ -511,7 +523,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
   }
 
   async function handleApplyProposal(messageId: string, proposal: PatchProposal) {
-    if (!activeTrip) return;
+    if (!activeTrip || !canEditTrip) return;
     setApplyingProposalId(proposal.id);
     try {
       const result = await applyOps(activeTrip.id, proposal.ops, {
@@ -624,6 +636,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
           trips={trips}
           activeTripId={activeTrip.id}
           isEditor={isEditor}
+          isReadOnlyTrip={isReadOnlyTrip}
           chatOpen={effectiveChatOpen}
           canDelete={trips.length > 1}
           busy={busy}
@@ -649,7 +662,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
             days={activeTrip.days}
             activeDay={effectiveActiveDay}
             onSelectDay={handleSelectDay}
-            isEditor={isEditor}
+            isEditor={canEditTrip}
             onAddDay={() => void handleAddDay()}
           />
 
@@ -690,7 +703,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
               inlineMapStop={resolvedInlineStop}
               visited={visitedList}
               flashingStopIds={flashingStopIds}
-              isEditor={isEditor}
+              isEditor={canEditTrip}
               onSelectStop={handleSelectStop}
               onCloseInlineMap={() => setInlineMapStop(null)}
               onToggleVisited={(dayId, stopId) => void handleToggleVisited(dayId, stopId)}
@@ -721,6 +734,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       <ChatPanel
         open={effectiveChatOpen}
         trip={activeTrip}
+        readOnly={isReadOnlyTrip}
         messages={chat.messages}
         loading={chat.loading}
         streaming={chat.streaming}
@@ -734,7 +748,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
         onClear={handleClearChat}
         onApplyProposal={handleApplyProposal}
         onDismissProposal={handleDismissProposal}
-        onUndo={canUndo ? handleUndo : undefined}
+        onUndo={canEditTrip && canUndo ? handleUndo : undefined}
       />
 
       <PasscodeModal
@@ -775,7 +789,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       <ShareModal
         open={shareOpen}
         tripId={activeTrip.id}
-        tripTitle={activeTrip.title}
+        tripTitle={tripDisplayTitle(activeTrip)}
         onClose={() => setShareOpen(false)}
       />
 
@@ -813,7 +827,7 @@ export function HomeClient({ initial }: { initial: InitialTripsState }) {
       {toast ? (
         <div className="toast" role="status" aria-live="polite">
           <span>{toast.message}</span>
-          {toast.canUndo && isEditor && canUndo ? (
+          {toast.canUndo && canEditTrip && canUndo ? (
             <button
               type="button"
               className="toast__action"

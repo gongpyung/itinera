@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState, type FormEvent } from "react";
-import { addDays, dateRange, isIsoDate, safeHeroUrl, toIso } from "@/lib/format";
+import { addDays, dateRange, isIsoDate, safeHeroUrl, toIso, tripDisplayTitle } from "@/lib/format";
 import { THEMES } from "@/lib/themes";
 import type { ThemeId, Trip } from "@/lib/types";
 import { Modal } from "./Modal";
@@ -59,7 +59,7 @@ export function TripDialog({
     if (!open) return;
     setError("");
     if (mode === "edit" && trip) {
-      setTitle(trip.title);
+      setTitle(tripDisplayTitle(trip));
       setDestination(trip.destination);
       setStartDate(trip.startDate ?? "");
       setEndDate(trip.endDate ?? "");

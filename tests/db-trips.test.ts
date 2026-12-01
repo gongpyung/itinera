@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createChatRepo } from "@/lib/db/chat";
-import { ConflictError, createTripsRepo } from "@/lib/db/trips";
+import { ConflictError, createTripsRepo, ReadOnlyTripError } from "@/lib/db/trips";
 import type { Trip } from "@/lib/types";
 
 function makeInMemorySupabase() {
@@ -156,7 +156,7 @@ function makeInMemorySupabase() {
 describe("trips repository", () => {
   it("seeds initial trips once, applies ops with optimistic locking, and undoes", async () => {
     const db = makeInMemorySupabase();
-    const repo = createTripsRepo(db);
+    const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
     await repo.ensureSeeded();
     const list1 = await repo.listTrips();
     expect(list1.map((t: Trip) => t.id)).toEqual(["trip-sapporo", "trip-sydney"]);
@@ -185,7 +185,7 @@ describe("trips repository", () => {
 
   it("supports multi-revision undo restoring title, destination, and theme across applyTripOps and updateTripMeta", async () => {
     const db = makeInMemorySupabase();
-    const repo = createTripsRepo(db);
+    const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
     await repo.ensureSeeded();
 
     const initial = (await repo.getTrip("trip-sapporo"))!;
@@ -224,7 +224,7 @@ describe("trips repository", () => {
 
   it("scopes 20-revision trim to the target trip without deleting other trips' revisions", async () => {
     const db = makeInMemorySupabase();
-    const repo = createTripsRepo(db);
+    const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
     await repo.ensureSeeded();
 
     const sydney = (await repo.getTrip("trip-sydney"))!;
@@ -258,7 +258,7 @@ describe("trips repository", () => {
 
   it("does not leave orphan revisions when optimistic lock fails under concurrent race", async () => {
     const db = makeInMemorySupabase();
-    const repo = createTripsRepo(db);
+    const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
     await repo.ensureSeeded();
 
     const origFrom = db.from.bind(db);
@@ -292,14 +292,14 @@ describe("trips repository", () => {
 
   it("handles concurrent cold-start ensureSeeded calls idempotently via upsert", async () => {
     const db = makeInMemorySupabase();
-    const repo = createTripsRepo(db);
+    const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
     await Promise.all([repo.ensureSeeded(), repo.ensureSeeded(), repo.ensureSeeded()]);
     expect((await repo.listTrips()).length).toBe(2);
   });
 
   it("creates, resolves, and revokes share links", async () => {
     const db = makeInMemorySupabase();
-    const repo = createTripsRepo(db);
+    const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
     await repo.ensureSeeded();
     const link = await repo.createShareLink("trip-sydney");
     const shared = await repo.getTripByShareToken(link.token);
@@ -352,7 +352,7 @@ describe("trips repository", () => {
 
   it("propagates trip_revisions delete error in undoTrip", async () => {
     const db = makeInMemorySupabase();
-    const repo = createTripsRepo(db);
+    const repo = createTripsRepo(db, { todayIso: () => "2026-01-01" });
     await repo.ensureSeeded();
     await repo.applyTripOps("trip-sapporo", 1, [{ op: "set_theme", theme: "sakura" }], "테마");
 
@@ -368,5 +368,44 @@ describe("trips repository", () => {
     };
 
     await expect(repo.undoTrip("trip-sapporo")).rejects.toThrow("revision delete failed");
+  });
+
+  it("blocks edits, ops, undo, and delete for past trips while allowing visited and share links", async () => {
+    const db = makeInMemorySupabase();
+    let currentDay = "2026-12-01";
+    const repo = createTripsRepo(db, { todayIso: () => currentDay });
+    await repo.ensureSeeded();
+
+    const sydney = (await repo.getTrip("trip-sydney"))!;
+    await expect(
+      repo.updateTripMeta(sydney.id, sydney.version, { title: "수정 시도" }),
+    ).rejects.toBeInstanceOf(ReadOnlyTripError);
+    await expect(
+      repo.applyTripOps(sydney.id, sydney.version, [{ op: "set_theme", theme: "ocean" }], "테마"),
+    ).rejects.toBeInstanceOf(ReadOnlyTripError);
+    await expect(repo.undoTrip(sydney.id)).rejects.toBeInstanceOf(ReadOnlyTripError);
+    await expect(repo.deleteTrip(sydney.id)).rejects.toBeInstanceOf(ReadOnlyTripError);
+
+    const visitedUpdated = await repo.updateVisited(sydney.id, ["sy-d1:sy-d1-s1"]);
+    expect(visitedUpdated.visited).toEqual(["sy-d1:sy-d1-s1"]);
+    const link = await repo.createShareLink(sydney.id);
+    expect((await repo.getTripByShareToken(link.token))?.id).toBe(sydney.id);
+    await repo.revokeShareLink(sydney.id, link.token);
+
+    // Sapporo ends 2026-12-20: editable on 2026-12-20, locked starting 2026-12-21
+    currentDay = "2026-12-20";
+    const sapporo = (await repo.getTrip("trip-sapporo"))!;
+    const okEdit = await repo.applyTripOps(
+      sapporo.id,
+      sapporo.version,
+      [{ op: "set_theme", theme: "sakura" }],
+      "종료 당일 수정",
+    );
+    expect(okEdit.trip.theme).toBe("sakura");
+
+    currentDay = "2026-12-21";
+    await expect(
+      repo.applyTripOps(sapporo.id, okEdit.trip.version, [{ op: "set_theme", theme: "ocean" }], "종료 후 수정"),
+    ).rejects.toBeInstanceOf(ReadOnlyTripError);
   });
 });

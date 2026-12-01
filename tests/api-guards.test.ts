@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ConflictError, NotFoundError } from "@/lib/db/trips";
+import { ConflictError, NotFoundError, ReadOnlyTripError } from "@/lib/db/trips";
 import { SEED_TRIPS } from "@/lib/seed";
 
 const { mockIsEditorRequest, mockTripsRepo, mockChatRepo } = vi.hoisted(() => ({
@@ -286,5 +286,41 @@ describe("Mode 1 API auth guards and validation", () => {
     const applyBody = await applyRes.json();
     expect(applyBody.applied).toBe(1);
     expect(applyBody.warnings).toContain("제안 카드 상태를 업데이트하지 못했습니다.");
+  });
+
+  it("returns 403 when mutating, undoing, or deleting a past read-only trip", async () => {
+    mockIsEditorRequest.mockResolvedValue(true);
+    const pastTrip = structuredClone(SEED_TRIPS[1]); // Sydney 2026-04-30 ~ 2026-05-05
+    const sydneyCtx = { params: Promise.resolve({ id: pastTrip.id }) };
+
+    mockTripsRepo.updateTripMeta.mockRejectedValueOnce(new ReadOnlyTripError());
+    expect(
+      (
+        await updateTrip(
+          makeJsonReq("PATCH", JSON.stringify({ expectedVersion: 1, title: "수정" })),
+          sydneyCtx,
+        )
+      ).status,
+    ).toBe(403);
+
+    mockTripsRepo.deleteTrip.mockRejectedValueOnce(new ReadOnlyTripError());
+    expect((await deleteTrip(makeJsonReq("DELETE", "{}"), sydneyCtx)).status).toBe(403);
+
+    mockTripsRepo.undoTrip.mockRejectedValueOnce(new ReadOnlyTripError());
+    expect((await undoTrip(makeJsonReq("POST", "{}"), sydneyCtx)).status).toBe(403);
+
+    mockTripsRepo.getTrip.mockResolvedValueOnce(pastTrip);
+    const applyRes = await applyPatch(
+      makeJsonReq(
+        "POST",
+        JSON.stringify({
+          expectedVersion: pastTrip.version,
+          ops: [{ op: "set_theme", theme: "ocean" }],
+        }),
+      ),
+      sydneyCtx,
+    );
+    expect(applyRes.status).toBe(403);
+    expect(mockTripsRepo.applyTripOps).not.toHaveBeenCalled();
   });
 });

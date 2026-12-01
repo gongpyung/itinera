@@ -308,6 +308,9 @@ export const AGENT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   },
 ];
 
-export function buildGeminiTools(): Tool[] {
-  return [{ googleSearch: {} }, { functionDeclarations: AGENT_FUNCTION_DECLARATIONS }];
+export function buildGeminiTools(options?: { readOnly?: boolean }): Tool[] {
+  const declarations = options?.readOnly
+    ? AGENT_FUNCTION_DECLARATIONS.filter((decl) => decl.name !== "propose_itinerary_patch")
+    : AGENT_FUNCTION_DECLARATIONS;
+  return [{ googleSearch: {} }, { functionDeclarations: declarations }];
 }

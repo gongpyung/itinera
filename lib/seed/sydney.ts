@@ -2,9 +2,9 @@ import type { Trip } from "../types";
 
 export const sydneyTrip: Trip = {
   "id": "trip-sydney",
-  "title": "콩부부 시드니 여행",
+  "title": "🇦🇺 시드니",
   "destination": "시드니, 호주",
-  "eyebrow": "4월 30일 - 5월 5일",
+  "eyebrow": "2026년 4월 30일 - 5월 5일",
   "startDate": "2026-04-30",
   "endDate": "2026-05-05",
   "heroImage": "https://images.unsplash.com/photo-1506973035872-a4ec16b8e8d9?auto=format&fit=crop&w=1800&q=80",

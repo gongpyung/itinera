@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { tripDisplayTitle } from "@/lib/format";
 import type { ChatMessage, PatchProposal, Trip } from "@/lib/types";
 import { ActivityFeed } from "./ActivityFeed";
 import { ClarificationCard } from "./ClarificationCard";
@@ -13,6 +14,7 @@ import { ProposalCard } from "./ProposalCard";
 export type ChatPanelProps = {
   open: boolean;
   trip: Trip | null;
+  readOnly?: boolean;
   messages: ChatMessage[];
   loading?: boolean;
   streaming?: boolean;
@@ -36,9 +38,16 @@ const SUGGESTIONS: Array<{ label: string; prompt: string; icon: IconName }> = [
   { label: "영업시간 점검", prompt: "영업시간 확인해서 겹치는 일정 점검해줘", icon: "clock" },
 ];
 
+const READ_ONLY_SUGGESTIONS: Array<{ label: string; prompt: string; icon: IconName }> = [
+  { label: "일정 요약해줘", prompt: "이번 여행 전체 일정과 동선을 간단히 요약해줘", icon: "route" },
+  { label: "다녀온 맛집 정보", prompt: "일정에 있는 식당과 카페 특징을 정리해줘", icon: "utensils" },
+  { label: "숙소 주변 정보", prompt: "숙소 주변 가볼 만한 곳이나 교통 정보 알려줘", icon: "clock" },
+];
+
 export function ChatPanel({
   open,
   trip,
+  readOnly = false,
   messages,
   loading = false,
   streaming = false,
@@ -177,7 +186,7 @@ export function ChatPanel({
       >
         <div className="chat-panel__header">
           <div className="chat-panel__brand">
-            <h2 className="chat-panel__title">{trip ? trip.title : "AI 어시스턴트"}</h2>
+            <h2 className="chat-panel__title">{trip ? tripDisplayTitle(trip) : "AI 어시스턴트"}</h2>
           </div>
           <div className="chat-panel__header-actions">
             <button
@@ -212,9 +221,13 @@ export function ChatPanel({
           ) : messages.length === 0 ? (
             <div className="chat-panel__empty">
               <h3 className="chat-empty__heading">무엇을 도와드릴까요?</h3>
-              <p className="chat-empty__desc">장소 검증부터 동선 정리까지 바로 반영해 드려요</p>
+              <p className="chat-empty__desc">
+                {readOnly
+                  ? "지난 여행은 읽기 전용이에요. 일정이나 장소에 대해 자유롭게 질문해 보세요"
+                  : "장소 검증부터 동선 정리까지 바로 반영해 드려요"}
+              </p>
               <div className="chat-panel__suggestions">
-                {SUGGESTIONS.map((item) => (
+                {(readOnly ? READ_ONLY_SUGGESTIONS : SUGGESTIONS).map((item) => (
                   <button
                     key={item.label}
                     type="button"
@@ -292,6 +305,7 @@ export function ChatPanel({
                       warnings={message.warnings}
                       trip={trip}
                       busy={applyingProposalId === message.proposal.id}
+                      readOnly={readOnly}
                       onApply={() => void onApplyProposal(message.id, message.proposal!)}
                       onDismiss={() => void onDismissProposal(message.id)}
                       onUndo={onUndo}
@@ -323,7 +337,9 @@ export function ChatPanel({
               ref={inputRef}
               className="chat-panel__input"
               rows={1}
-              placeholder="무엇이든 물어보세요"
+              placeholder={
+                readOnly ? "지난 여행에 대해 궁금한 점을 물어보세요" : "무엇이든 물어보세요"
+              }
               value={input}
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={handleKeyDown}

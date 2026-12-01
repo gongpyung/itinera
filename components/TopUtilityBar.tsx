@@ -8,6 +8,7 @@ export type TopUtilityBarProps = {
   trips: Trip[];
   activeTripId: string;
   isEditor: boolean;
+  isReadOnlyTrip?: boolean;
   chatOpen: boolean;
   canDelete?: boolean;
   busy?: boolean;
@@ -33,6 +34,7 @@ export function TopUtilityBar({
   trips,
   activeTripId,
   isEditor,
+  isReadOnlyTrip = false,
   chatOpen,
   canDelete,
   busy = false,
@@ -47,6 +49,7 @@ export function TopUtilityBar({
   onLockClick,
   onToggleChat,
 }: TopUtilityBarProps) {
+  const canMutateTrip = isEditor && !isReadOnlyTrip;
   const deleteAllowed = canDelete ?? trips.length > 1;
   const [menuOpen, setMenuOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
@@ -118,27 +121,33 @@ export function TopUtilityBar({
         <div className="utility-bar__right">
           {isEditor ? (
             <div className="utility-bar__tools" role="group" aria-label="여행 도구">
-              <button type="button" className="tool-button" disabled={busy} onClick={onEditTrip}>
-                편집
-              </button>
+              {canMutateTrip ? (
+                <button type="button" className="tool-button" disabled={busy} onClick={onEditTrip}>
+                  편집
+                </button>
+              ) : null}
               <button type="button" className="tool-button" disabled={busy} onClick={onDuplicateTrip}>
                 복제
               </button>
-              <button
-                type="button"
-                className="tool-button is-danger"
-                disabled={busy || !deleteAllowed}
-                title={deleteAllowed ? "현재 여행 삭제" : "마지막 여행은 삭제할 수 없습니다"}
-                onClick={onDeleteTrip}
-              >
-                삭제
-              </button>
+              {canMutateTrip ? (
+                <button
+                  type="button"
+                  className="tool-button is-danger"
+                  disabled={busy || !deleteAllowed}
+                  title={deleteAllowed ? "현재 여행 삭제" : "마지막 여행은 삭제할 수 없습니다"}
+                  onClick={onDeleteTrip}
+                >
+                  삭제
+                </button>
+              ) : null}
               <button type="button" className="tool-button" disabled={busy} onClick={onShareTrip}>
                 공유
               </button>
-              <button type="button" className="tool-button" disabled={busy} onClick={onUndo}>
-                되돌리기
-              </button>
+              {canMutateTrip ? (
+                <button type="button" className="tool-button" disabled={busy} onClick={onUndo}>
+                  되돌리기
+                </button>
+              ) : null}
             </div>
           ) : null}
 
@@ -187,16 +196,18 @@ export function TopUtilityBar({
                           <Icon name="plus" size={15} />
                           <span>새 여행 만들기</span>
                         </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="utility-more__item"
-                          disabled={busy}
-                          onClick={() => runMenuAction(onEditTrip)}
-                        >
-                          <Icon name="edit" size={15} />
-                          <span>여행 정보 편집</span>
-                        </button>
+                        {canMutateTrip ? (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="utility-more__item"
+                            disabled={busy}
+                            onClick={() => runMenuAction(onEditTrip)}
+                          >
+                            <Icon name="edit" size={15} />
+                            <span>여행 정보 편집</span>
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           role="menuitem"
@@ -217,27 +228,31 @@ export function TopUtilityBar({
                           <Icon name="share" size={15} />
                           <span>공유 링크 관리</span>
                         </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="utility-more__item"
-                          disabled={busy}
-                          onClick={() => runMenuAction(onUndo)}
-                        >
-                          <Icon name="undo" size={15} />
-                          <span>되돌리기</span>
-                        </button>
-                        <div className="utility-more__divider" role="separator" />
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="utility-more__item is-danger"
-                          disabled={busy || !deleteAllowed}
-                          onClick={() => runMenuAction(onDeleteTrip)}
-                        >
-                          <Icon name="trash" size={15} />
-                          <span>여행 삭제</span>
-                        </button>
+                        {canMutateTrip ? (
+                          <>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="utility-more__item"
+                              disabled={busy}
+                              onClick={() => runMenuAction(onUndo)}
+                            >
+                              <Icon name="undo" size={15} />
+                              <span>되돌리기</span>
+                            </button>
+                            <div className="utility-more__divider" role="separator" />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="utility-more__item is-danger"
+                              disabled={busy || !deleteAllowed}
+                              onClick={() => runMenuAction(onDeleteTrip)}
+                            >
+                              <Icon name="trash" size={15} />
+                              <span>여행 삭제</span>
+                            </button>
+                          </>
+                        ) : null}
                       </div>
                     </>
                   ) : null}

@@ -98,6 +98,15 @@ describe("AI research tools", () => {
       expect(d).toHaveProperty("parameters");
       expect(d).not.toHaveProperty("input_schema");
     }
+
+    const readOnlyTools = buildGeminiTools({ readOnly: true });
+    expect(readOnlyTools[0]).toHaveProperty("googleSearch");
+    const readOnlyDecls = readOnlyTools[1].functionDeclarations as Array<Record<string, unknown>>;
+    expect(readOnlyDecls.map((d) => d.name)).toEqual([
+      "search_naver",
+      "lookup_place",
+      "ask_user_clarification",
+    ]);
   });
 
   it("compacts trip within bounds and builds capability-aware system prompt", () => {
@@ -157,6 +166,15 @@ describe("AI research tools", () => {
     expect(promptFallback).not.toContain("search_naver 우선");
     expect(promptFallback).toContain("google_search 사용");
     expect(promptFallback).toContain("google_search로 확인");
+
+    const promptReadOnly = buildSystemPrompt(
+      sampleTrip,
+      { naver: true, places: true, readOnly: true },
+      new Date("2026-12-01T00:00:00Z"),
+    );
+    expect(promptReadOnly).toContain("읽기 전용");
+    expect(promptReadOnly).toContain("복제");
+    expect(promptReadOnly).not.toContain("propose_itinerary_patch");
   });
 
   it("returns ok:false instead of throwing on fetch timeout or invalid JSON", async () => {
